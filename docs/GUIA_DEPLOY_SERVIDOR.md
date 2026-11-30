@@ -271,7 +271,7 @@ server {
     gzip_proxied any;
     gzip_comp_level 6;
     gzip_min_length 256;
-    gzip_types text/plain text/css text/xml text/javascript application/javascript application/json application/xml image/svg+xml font/woff2;
+    gzip_types text/plain text/css application/javascript application/json image/svg+xml;
 
     # Caché larga e inmutable para assets con hash (/assets/) y fuentes (/fonts/)
     location ~* ^/(assets|fonts)/ {
