@@ -88,6 +88,128 @@ function getAuthHeaders(): Record<string, string> {
   return headers;
 }
 
+export type SiabucTabName = 'circulacion' | 'procesos' | 'inventario' | 'servicios';
+
+async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 15000): Promise<Response> {
+  const controller = new AbortController();
+  const externalSignal = options.signal;
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener('abort', () => controller.abort(), { once: true });
+    }
+  }
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function fetchSiabucResumen(
+  startDate?: string,
+  endDate?: string,
+  signal?: AbortSignal
+): Promise<SiabucReportData['resumen_ejecutivo']> {
+  const params: Record<string, string> = {};
+  if (startDate) params.start_date = startDate;
+  if (endDate) params.end_date = endDate;
+
+  try {
+    const res = await apiClient.get<SiabucReportData['resumen_ejecutivo']>('/v1/reports/siabuc/resumen', {
+      params,
+      signal,
+    });
+    if (res.data && res.data.metricas) {
+      return res.data;
+    }
+  } catch (error: any) {
+    if (error?.name === 'AbortError' || error?.name === 'CanceledError') throw error;
+    try {
+      const qs = new URLSearchParams(params).toString();
+      const url = `/api/v1/reports/siabuc/resumen${qs ? `?${qs}` : ''}`;
+      const fallbackRes = await fetchWithTimeout(url, { headers: getAuthHeaders(), signal });
+      if (fallbackRes.ok) {
+        const json = await fallbackRes.json();
+        if (json && json.metricas) return json;
+      }
+    } catch (e2) {
+      console.error('Error fetching SIABUC resumen:', e2);
+    }
+  }
+
+  return DEFAULT_SIABUC_DATA.resumen_ejecutivo;
+}
+
+export async function fetchSiabucTab<K extends SiabucTabName>(
+  tab: K,
+  startDate?: string,
+  endDate?: string,
+  signal?: AbortSignal
+): Promise<
+  K extends 'circulacion'
+    ? SiabucReportData['circulacion']
+    : K extends 'procesos'
+    ? SiabucReportData['procesos_tecnicos']
+    : K extends 'inventario'
+    ? SiabucReportData['inventario']
+    : SiabucReportData['servicios']
+> {
+  const params: Record<string, string> = {};
+  if (startDate) params.start_date = startDate;
+  if (endDate) params.end_date = endDate;
+
+  try {
+    const res = await apiClient.get(`/v1/reports/siabuc/tab/${tab}`, { params, signal });
+    if (res.data) {
+      return res.data;
+    }
+  } catch (error: any) {
+    if (error?.name === 'AbortError' || error?.name === 'CanceledError') throw error;
+    try {
+      const qs = new URLSearchParams(params).toString();
+      const url = `/api/v1/reports/siabuc/tab/${tab}${qs ? `?${qs}` : ''}`;
+      const fallbackRes = await fetchWithTimeout(url, { headers: getAuthHeaders(), signal });
+      if (fallbackRes.ok) {
+        return await fallbackRes.json();
+      }
+    } catch (e2) {
+      console.error(`Error fetching SIABUC tab ${tab}:`, e2);
+    }
+  }
+
+  if (tab === 'circulacion') return DEFAULT_SIABUC_DATA.circulacion as any;
+  if (tab === 'procesos') return DEFAULT_SIABUC_DATA.procesos_tecnicos as any;
+  if (tab === 'inventario') return DEFAULT_SIABUC_DATA.inventario as any;
+  return DEFAULT_SIABUC_DATA.servicios as any;
+}
+
+export async function fetchSiabucCatalogos(signal?: AbortSignal): Promise<SiabucReportData['catalogos']> {
+  try {
+    const res = await apiClient.get<SiabucReportData['catalogos']>('/v1/reports/siabuc/catalogos', { signal });
+    if (res.data && Array.isArray(res.data.usuarios)) {
+      return res.data;
+    }
+  } catch (error: any) {
+    if (error?.name === 'AbortError' || error?.name === 'CanceledError') throw error;
+    try {
+      const fallbackRes = await fetchWithTimeout('/api/v1/reports/siabuc/catalogos', {
+        headers: getAuthHeaders(),
+        signal,
+      });
+      if (fallbackRes.ok) {
+        return await fallbackRes.json();
+      }
+    } catch (e2) {
+      console.error('Error fetching SIABUC catalogos:', e2);
+    }
+  }
+
+  return DEFAULT_SIABUC_DATA.catalogos;
+}
+
 export async function fetchSiabucReports(startDate?: string, endDate?: string): Promise<SiabucReportData> {
   const params: Record<string, string> = {};
   if (startDate) params.start_date = startDate;

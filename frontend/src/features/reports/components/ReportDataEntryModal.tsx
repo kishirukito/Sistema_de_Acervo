@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { X, DollarSign, Calendar, Monitor, AlertCircle, Save, Loader2 } from 'lucide-react';
 import type { CatalogosReportes } from '../reports.types';
 import {
@@ -16,6 +16,7 @@ interface Props {
   onSuccess: (message: string) => void;
   catalogos: CatalogosReportes;
   initialTab?: 'sancion' | 'espacio' | 'computo' | 'baja';
+  isLoadingCatalogos?: boolean;
 }
 
 export const ReportDataEntryModal: React.FC<Props> = ({
@@ -24,10 +25,17 @@ export const ReportDataEntryModal: React.FC<Props> = ({
   onSuccess,
   catalogos,
   initialTab = 'sancion',
+  isLoadingCatalogos = false,
 }) => {
   const [activeTab, setActiveTab] = useState<'sancion' | 'espacio' | 'computo' | 'baja'>(initialTab);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setActiveTab(initialTab);
+    }
+  }, [isOpen, initialTab]);
 
   // Form states
   // 1. Sanción
@@ -55,6 +63,27 @@ export const ReportDataEntryModal: React.FC<Props> = ({
   const [bajaEjemplarId, setBajaEjemplarId] = useState(catalogos.ejemplares[0]?.id || '');
   const [bajaEstado, setBajaEstado] = useState('baja');
   const [bajaMotivo, setBajaMotivo] = useState('');
+
+  useEffect(() => {
+    if (catalogos.usuarios.length > 0) {
+      const firstUserId = catalogos.usuarios[0].id;
+      setSancionUser((prev) => prev || firstUserId);
+      setEspacioUser((prev) => prev || firstUserId);
+      setComputoUser((prev) => prev || firstUserId);
+    }
+    if (catalogos.espacios.length > 0) {
+      const firstEspacioId = String(catalogos.espacios[0].id);
+      setEspacioId((prev) => (prev && prev !== '1' ? prev : firstEspacioId));
+    }
+    if (catalogos.equipos.length > 0) {
+      const firstEquipoId = String(catalogos.equipos[0].id);
+      setComputoEquipoId((prev) => (prev && prev !== '1' ? prev : firstEquipoId));
+    }
+    if (catalogos.ejemplares.length > 0) {
+      const firstEjemplarId = catalogos.ejemplares[0].id;
+      setBajaEjemplarId((prev) => prev || firstEjemplarId);
+    }
+  }, [catalogos]);
 
   // Dropdown options
   const usuariosFullOptions = useMemo<CustomSelectOption[]>(() => [
@@ -268,6 +297,25 @@ export const ReportDataEntryModal: React.FC<Props> = ({
         {/* Form Body */}
         <form onSubmit={handleSubmit}>
           <div className="rde-form-body">
+            {isLoadingCatalogos && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  padding: '0.65rem 0.85rem',
+                  marginBottom: '1rem',
+                  backgroundColor: '#EFF6FF',
+                  border: '1px solid #BFDBFE',
+                  borderRadius: '8px',
+                  color: '#1E3A8A',
+                  fontSize: '0.82rem',
+                }}
+              >
+                <Loader2 size={15} className="animate-spin" />
+                <span>Cargando listas de usuarios, espacios y ejemplares...</span>
+              </div>
+            )}
             {error && (
               <div className="rde-error-banner" style={{ marginBottom: '1rem' }}>
                 <AlertCircle size={16} />

@@ -30,7 +30,12 @@ import { ReportDataEntryModal } from '../../features/reports/components/ReportDa
 import { LoadingSpinner } from '../../components/ui/LoadingSpinner';
 
 import type { ReportsFilterState } from '../../features/reports/reports.types';
-import { fetchSiabucReports, DEFAULT_SIABUC_DATA } from '../../services/api/reports.service';
+import {
+  DEFAULT_SIABUC_DATA,
+  fetchSiabucResumen,
+  fetchSiabucTab,
+  fetchSiabucCatalogos,
+} from '../../services/api/reports.service';
 import '../../features/reports/reports.css';
 
 type ActiveTab = 'circulacion' | 'procesos' | 'inventario' | 'servicios' | 'resumen';
@@ -70,13 +75,63 @@ export const ReportsPage: React.FC = () => {
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // React Query — staleTime: 5 min para estadísticas SIABUC.
-  // Re-consulta automáticamente cuando cambian los filtros de fecha.
-  const { data: siabucData = DEFAULT_SIABUC_DATA, isLoading: loading } = useQuery({
-    queryKey: [...SIABUC_REPORTS_KEY, filters.startDate, filters.endDate],
-    queryFn: () => fetchSiabucReports(filters.startDate, filters.endDate),
-    staleTime: 1000 * 60 * 5,   // 5 min
-    gcTime: 1000 * 60 * 15,     // 15 min en memoria
+  // React Query — carga progresiva por bloque (Resumen primero, pestañas y catálogos bajo demanda).
+  const resumenQuery = useQuery({
+    queryKey: [...SIABUC_REPORTS_KEY, 'resumen', filters.startDate, filters.endDate],
+    queryFn: ({ signal }) => fetchSiabucResumen(filters.startDate, filters.endDate, signal),
+    enabled: activeTab === 'resumen',
+    staleTime: 1000 * 60 * 5,
+    gcTime: 1000 * 60 * 15,
+    refetchOnWindowFocus: false,
+    retry: 1,
+  });
+
+  const circulacionQuery = useQuery({
+    queryKey: [...SIABUC_REPORTS_KEY, 'circulacion', filters.startDate, filters.endDate],
+    queryFn: ({ signal }) => fetchSiabucTab('circulacion', filters.startDate, filters.endDate, signal),
+    enabled: activeTab === 'circulacion',
+    staleTime: 1000 * 60 * 5,
+    gcTime: 1000 * 60 * 15,
+    refetchOnWindowFocus: false,
+    retry: 1,
+  });
+
+  const procesosQuery = useQuery({
+    queryKey: [...SIABUC_REPORTS_KEY, 'procesos', filters.startDate, filters.endDate],
+    queryFn: ({ signal }) => fetchSiabucTab('procesos', filters.startDate, filters.endDate, signal),
+    enabled: activeTab === 'procesos',
+    staleTime: 1000 * 60 * 5,
+    gcTime: 1000 * 60 * 15,
+    refetchOnWindowFocus: false,
+    retry: 1,
+  });
+
+  const inventarioQuery = useQuery({
+    queryKey: [...SIABUC_REPORTS_KEY, 'inventario', filters.startDate, filters.endDate],
+    queryFn: ({ signal }) => fetchSiabucTab('inventario', filters.startDate, filters.endDate, signal),
+    enabled: activeTab === 'inventario',
+    staleTime: 1000 * 60 * 5,
+    gcTime: 1000 * 60 * 15,
+    refetchOnWindowFocus: false,
+    retry: 1,
+  });
+
+  const serviciosQuery = useQuery({
+    queryKey: [...SIABUC_REPORTS_KEY, 'servicios', filters.startDate, filters.endDate],
+    queryFn: ({ signal }) => fetchSiabucTab('servicios', filters.startDate, filters.endDate, signal),
+    enabled: activeTab === 'servicios',
+    staleTime: 1000 * 60 * 5,
+    gcTime: 1000 * 60 * 15,
+    refetchOnWindowFocus: false,
+    retry: 1,
+  });
+
+  const catalogosQuery = useQuery({
+    queryKey: [...SIABUC_REPORTS_KEY, 'catalogos'],
+    queryFn: ({ signal }) => fetchSiabucCatalogos(signal),
+    enabled: isModalOpen,
+    staleTime: 1000 * 60 * 5,
+    gcTime: 1000 * 60 * 15,
     refetchOnWindowFocus: false,
     retry: 1,
   });
@@ -114,36 +169,59 @@ export const ReportsPage: React.FC = () => {
   };
 
   // Real Executive Summary Data from Supabase / Backend
-  const executive = siabucData.resumen_ejecutivo;
+  const executive = resumenQuery.data ?? DEFAULT_SIABUC_DATA.resumen_ejecutivo;
 
   // Export handlers
-  const handleExportReport = () => {
+  const handleExportReport = async () => {
+    const [circulacion, procesos_tecnicos, inventario, servicios] = await Promise.all([
+      queryClient.ensureQueryData({
+        queryKey: [...SIABUC_REPORTS_KEY, 'circulacion', filters.startDate, filters.endDate],
+        queryFn: ({ signal }) => fetchSiabucTab('circulacion', filters.startDate, filters.endDate, signal),
+        staleTime: 1000 * 60 * 5,
+      }),
+      queryClient.ensureQueryData({
+        queryKey: [...SIABUC_REPORTS_KEY, 'procesos', filters.startDate, filters.endDate],
+        queryFn: ({ signal }) => fetchSiabucTab('procesos', filters.startDate, filters.endDate, signal),
+        staleTime: 1000 * 60 * 5,
+      }),
+      queryClient.ensureQueryData({
+        queryKey: [...SIABUC_REPORTS_KEY, 'inventario', filters.startDate, filters.endDate],
+        queryFn: ({ signal }) => fetchSiabucTab('inventario', filters.startDate, filters.endDate, signal),
+        staleTime: 1000 * 60 * 5,
+      }),
+      queryClient.ensureQueryData({
+        queryKey: [...SIABUC_REPORTS_KEY, 'servicios', filters.startDate, filters.endDate],
+        queryFn: ({ signal }) => fetchSiabucTab('servicios', filters.startDate, filters.endDate, signal),
+        staleTime: 1000 * 60 * 5,
+      }),
+    ]);
+
     const csvRows = [
       'SISTEMA DE ACERVO BIBLIOTECARIO - ESTADÍSTICAS (DATOS REALES)',
       `Fecha de Generación: ${new Date().toLocaleDateString('es-MX')}`,
       '',
       '=== 1. CIRCULACIÓN ===',
-      `Total Préstamos,${siabucData.circulacion.total_prestamos}`,
-      `Préstamos en Sala,${siabucData.circulacion.prestamos_sala}`,
-      `Préstamos a Domicilio,${siabucData.circulacion.prestamos_domicilio}`,
-      `Renovaciones,${siabucData.circulacion.renovaciones}`,
-      `Multas Totales Generadas,$${siabucData.circulacion.sanciones.monto_total}`,
-      `Multas Pendientes de Pago,$${siabucData.circulacion.sanciones.monto_pendiente}`,
-      `Multas Recaudadas,$${siabucData.circulacion.sanciones.monto_recaudado}`,
+      `Total Préstamos,${circulacion.total_prestamos}`,
+      `Préstamos en Sala,${circulacion.prestamos_sala}`,
+      `Préstamos a Domicilio,${circulacion.prestamos_domicilio}`,
+      `Renovaciones,${circulacion.renovaciones}`,
+      `Multas Totales Generadas,$${circulacion.sanciones.monto_total}`,
+      `Multas Pendientes de Pago,$${circulacion.sanciones.monto_pendiente}`,
+      `Multas Recaudadas,$${circulacion.sanciones.monto_recaudado}`,
       '',
       '=== 2. PROCESOS TÉCNICOS ===',
-      `Total Títulos Catalogados,${siabucData.procesos_tecnicos.total_titulos}`,
-      `Total Ejemplares Físicos,${siabucData.procesos_tecnicos.total_ejemplares}`,
+      `Total Títulos Catalogados,${procesos_tecnicos.total_titulos}`,
+      `Total Ejemplares Físicos,${procesos_tecnicos.total_ejemplares}`,
       '',
       '=== 3. INVENTARIO Y EXISTENCIAS ===',
-      `Existencias Totales,${siabucData.inventario.existencias_totales}`,
-      `Pérdidas y Bajas,${siabucData.inventario.perdidos_o_bajas}`,
+      `Existencias Totales,${inventario.existencias_totales}`,
+      `Pérdidas y Bajas,${inventario.perdidos_o_bajas}`,
       '',
       '=== 4. SERVICIOS BIBLIOTECARIOS ===',
-      `Total Espacios y Cubículos,${siabucData.servicios.espacios.total_espacios}`,
-      `Reservaciones de Espacio,${siabucData.servicios.espacios.total_reservas}`,
-      `Sesiones de Cómputo,${siabucData.servicios.computo.total_sesiones}`,
-      `Horas Totales de Internet,${siabucData.servicios.computo.horas_totales}`,
+      `Total Espacios y Cubículos,${servicios.espacios.total_espacios}`,
+      `Reservaciones de Espacio,${servicios.espacios.total_reservas}`,
+      `Sesiones de Cómputo,${servicios.computo.total_sesiones}`,
+      `Horas Totales de Internet,${servicios.computo.horas_totales}`,
     ];
 
     const csvContent = 'data:text/csv;charset=utf-8,' + csvRows.join('\n');
@@ -249,16 +327,25 @@ export const ReportsPage: React.FC = () => {
         onExportReport={handleExportReport}
       />
 
-      {/* Loading state indicator */}
-      {loading ? (
-        <div style={{ padding: '3rem 0' }}>
-          <LoadingSpinner center size="lg" text="Cargando estadísticas de la base de datos..." />
-        </div>
-      ) : (
-        <>
-          {/* TAB 1: RESUMEN EJECUTIVO (100% REAL DATABASE DATA) */}
-          {activeTab === 'resumen' && (
-            <div className="siabuc-block-container">
+      {/* TAB 1: RESUMEN EJECUTIVO (CARGA PROGRESIVA) */}
+      {activeTab === 'resumen' && (
+        <div className="siabuc-block-container">
+          {resumenQuery.isLoading ? (
+            <>
+              <div className="reports-chart-card" style={{ padding: '2.5rem 1.25rem', marginBottom: '1.25rem' }}>
+                <LoadingSpinner center size="lg" text="Cargando indicadores y gráficas del resumen ejecutivo..." />
+              </div>
+              <div className="reports-bottom-grid">
+                <div className="reports-chart-card" style={{ padding: '2rem 1.25rem' }}>
+                  <LoadingSpinner center size="md" text="Cargando préstamos recientes..." />
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                  <QuickReportsCard onOpenMasterModal={handleOpenMasterModal} />
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
               <ReportsSummary metrics={executive.metricas} />
 
               <div className="reports-charts-grid">
@@ -408,38 +495,62 @@ export const ReportsPage: React.FC = () => {
                   />
                 </div>
               </div>
-            </div>
+            </>
           )}
+        </div>
+      )}
 
-          {/* TAB 2: CIRCULACIÓN */}
-          {activeTab === 'circulacion' && (
-            <CirculacionStatsView
-              data={siabucData.circulacion}
-              onOpenEntryModal={handleOpenModal}
-            />
-          )}
+      {/* TAB 2: CIRCULACIÓN */}
+      {activeTab === 'circulacion' && (
+        circulacionQuery.isLoading ? (
+          <div className="reports-chart-card" style={{ padding: '3rem 0' }}>
+            <LoadingSpinner center size="lg" text="Cargando estadísticas de Circulación..." />
+          </div>
+        ) : (
+          <CirculacionStatsView
+            data={circulacionQuery.data ?? DEFAULT_SIABUC_DATA.circulacion}
+            onOpenEntryModal={handleOpenModal}
+          />
+        )
+      )}
 
-          {/* TAB 3: PROCESOS TÉCNICOS */}
-          {activeTab === 'procesos' && (
-            <ProcesosTecnicosStatsView data={siabucData.procesos_tecnicos} />
-          )}
+      {/* TAB 3: PROCESOS TÉCNICOS */}
+      {activeTab === 'procesos' && (
+        procesosQuery.isLoading ? (
+          <div className="reports-chart-card" style={{ padding: '3rem 0' }}>
+            <LoadingSpinner center size="lg" text="Cargando estadísticas de Procesos Técnicos..." />
+          </div>
+        ) : (
+          <ProcesosTecnicosStatsView data={procesosQuery.data ?? DEFAULT_SIABUC_DATA.procesos_tecnicos} />
+        )
+      )}
 
-          {/* TAB 4: INVENTARIO Y EXISTENCIAS */}
-          {activeTab === 'inventario' && (
-            <InventarioStatsView
-              data={siabucData.inventario}
-              onOpenEntryModal={handleOpenModal}
-            />
-          )}
+      {/* TAB 4: INVENTARIO Y EXISTENCIAS */}
+      {activeTab === 'inventario' && (
+        inventarioQuery.isLoading ? (
+          <div className="reports-chart-card" style={{ padding: '3rem 0' }}>
+            <LoadingSpinner center size="lg" text="Cargando estadísticas de Inventario..." />
+          </div>
+        ) : (
+          <InventarioStatsView
+            data={inventarioQuery.data ?? DEFAULT_SIABUC_DATA.inventario}
+            onOpenEntryModal={handleOpenModal}
+          />
+        )
+      )}
 
-          {/* TAB 5: SERVICIOS BIBLIOTECARIOS */}
-          {activeTab === 'servicios' && (
-            <ServiciosStatsView
-              data={siabucData.servicios}
-              onOpenEntryModal={handleOpenModal}
-            />
-          )}
-        </>
+      {/* TAB 5: SERVICIOS BIBLIOTECARIOS */}
+      {activeTab === 'servicios' && (
+        serviciosQuery.isLoading ? (
+          <div className="reports-chart-card" style={{ padding: '3rem 0' }}>
+            <LoadingSpinner center size="lg" text="Cargando estadísticas de Servicios..." />
+          </div>
+        ) : (
+          <ServiciosStatsView
+            data={serviciosQuery.data ?? DEFAULT_SIABUC_DATA.servicios}
+            onOpenEntryModal={handleOpenModal}
+          />
+        )
       )}
 
       {/* Data Entry Modal */}
@@ -447,8 +558,9 @@ export const ReportsPage: React.FC = () => {
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         onSuccess={handleModalSuccess}
-        catalogos={siabucData.catalogos}
+        catalogos={catalogosQuery.data ?? DEFAULT_SIABUC_DATA.catalogos}
         initialTab={modalTab}
+        isLoadingCatalogos={catalogosQuery.isLoading}
       />
 
       {/* Interactive Executive Report Template Modal */}
