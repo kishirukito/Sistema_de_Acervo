@@ -1,7 +1,21 @@
+import asyncio
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.api.v1.api_router import api_router
+from app.api.v1.data_router import warmup_dashboard_cache
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    warmup_task = asyncio.create_task(warmup_dashboard_cache())
+    try:
+        yield
+    finally:
+        if not warmup_task.done():
+            warmup_task.cancel()
+
 
 app = FastAPI(
     title="Microservicio de IA - Sistema de Acervo (CIU)",
@@ -9,7 +23,8 @@ app = FastAPI(
     version="1.0.0",
     docs_url="/docs",
     redoc_url="/redoc",
-    openapi_url=f"{settings.API_V1_STR}/openapi.json"
+    openapi_url=f"{settings.API_V1_STR}/openapi.json",
+    lifespan=lifespan,
 )
 
 # Configuración de CORS con orígenes explícitos (seguridad contra CSRF/wildcard)

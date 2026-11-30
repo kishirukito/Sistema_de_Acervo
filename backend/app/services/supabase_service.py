@@ -1,3 +1,4 @@
+import asyncio
 import re
 import time
 from datetime import datetime, timezone
@@ -96,6 +97,19 @@ class SupabaseService:
             "Content-Type": "application/json",
             "Prefer": "return=representation"
         }
+        self._client: Optional[httpx.AsyncClient] = None
+        self._client_loop: Optional[asyncio.AbstractEventLoop] = None
+
+    async def _get_client(self) -> httpx.AsyncClient:
+        """Retorna un AsyncClient reutilizable con keep-alive para el event loop activo."""
+        loop = asyncio.get_running_loop()
+        if self._client is None or self._client.is_closed or self._client_loop is not loop:
+            self._client = httpx.AsyncClient(
+                timeout=30.0,
+                limits=httpx.Limits(max_keepalive_connections=20, max_connections=50),
+            )
+            self._client_loop = loop
+        return self._client
 
     async def get_users(self) -> List[Dict[str, Any]]:
         url = (
@@ -105,19 +119,19 @@ class SupabaseService:
             "prestamos:prestamos!prestamos_usuario_id_fkey(id,estado)"
             "&order=nombre_completo.asc"
         )
-        async with httpx.AsyncClient() as client:
-            resp = await client.get(url, headers=self.headers, timeout=10.0)
-            if resp.status_code == 400:
-                # Fallback if relationship or phone isn't available
-                fallback_url = (
-                    f"{self.base_url}/usuarios?select="
-                    "id,tipo_usuario_id,rol,email,nombre_completo,matricula_o_nomina,dependencia_o_area,carrera_id,vigencia_hasta,estado,created_at,"
-                    "carreras(id,nivel,nombre)"
-                    "&order=nombre_completo.asc"
-                )
-                resp = await client.get(fallback_url, headers=self.headers, timeout=10.0)
-            resp.raise_for_status()
-            return resp.json()
+        client = await self._get_client()
+        resp = await client.get(url, headers=self.headers, timeout=10.0)
+        if resp.status_code == 400:
+            # Fallback if relationship or phone isn't available
+            fallback_url = (
+                f"{self.base_url}/usuarios?select="
+                "id,tipo_usuario_id,rol,email,nombre_completo,matricula_o_nomina,dependencia_o_area,carrera_id,vigencia_hasta,estado,created_at,"
+                "carreras(id,nivel,nombre)"
+                "&order=nombre_completo.asc"
+            )
+            resp = await client.get(fallback_url, headers=self.headers, timeout=10.0)
+        resp.raise_for_status()
+        return resp.json()
 
     async def get_loans(self) -> List[Dict[str, Any]]:
         url = (
@@ -131,22 +145,22 @@ class SupabaseService:
             "ejemplares(id,codigo_inventario,ubicacion_estante,libros(id,titulo,isbn,portada_url,libro_autores(autores(nombre))))"
             "&order=fecha_prestamo.desc"
         )
-        async with httpx.AsyncClient() as client:
-            resp = await client.get(url, headers=self.headers, timeout=10.0)
-            if resp.status_code == 400:
-                fallback_url = (
-                    f"{self.base_url}/prestamos?select="
-                    "id,usuario_id,ejemplar_id,tipo_prestamo_id,fecha_prestamo,fecha_limite_devolucion,fecha_devolucion_real,estado,notas,renovaciones_count,"
-                    "institucion_id,folio_oficio,responsable_externo_nombre,responsable_externo_cargo,responsable_externo_contacto,autorizado_por_id,"
-                    "tipos_prestamo(id,clave,nombre,dias_plazo_default,requiere_convenio),"
-                    "usuarios:usuarios!prestamos_usuario_id_fkey(id,nombre_completo,email,rol,dependencia_o_area,carrera_id,carreras(id,nivel,nombre)),"
-                    "instituciones_convenio(id,nombre,nombre_biblioteca),"
-                    "ejemplares(id,codigo_inventario,ubicacion_estante,libros(id,titulo,isbn,portada_url,libro_autores(autores(nombre))))"
-                    "&order=fecha_prestamo.desc"
-                )
-                resp = await client.get(fallback_url, headers=self.headers, timeout=10.0)
-            resp.raise_for_status()
-            return resp.json()
+        client = await self._get_client()
+        resp = await client.get(url, headers=self.headers, timeout=10.0)
+        if resp.status_code == 400:
+            fallback_url = (
+                f"{self.base_url}/prestamos?select="
+                "id,usuario_id,ejemplar_id,tipo_prestamo_id,fecha_prestamo,fecha_limite_devolucion,fecha_devolucion_real,estado,notas,renovaciones_count,"
+                "institucion_id,folio_oficio,responsable_externo_nombre,responsable_externo_cargo,responsable_externo_contacto,autorizado_por_id,"
+                "tipos_prestamo(id,clave,nombre,dias_plazo_default,requiere_convenio),"
+                "usuarios:usuarios!prestamos_usuario_id_fkey(id,nombre_completo,email,rol,dependencia_o_area,carrera_id,carreras(id,nivel,nombre)),"
+                "instituciones_convenio(id,nombre,nombre_biblioteca),"
+                "ejemplares(id,codigo_inventario,ubicacion_estante,libros(id,titulo,isbn,portada_url,libro_autores(autores(nombre))))"
+                "&order=fecha_prestamo.desc"
+            )
+            resp = await client.get(fallback_url, headers=self.headers, timeout=10.0)
+        resp.raise_for_status()
+        return resp.json()
 
     async def get_loan_by_id(self, loan_id: str) -> Optional[Dict[str, Any]]:
         """Consulta un préstamo específico por su UUID o folio en Supabase."""
@@ -233,8 +247,64 @@ class SupabaseService:
                 })
             return formatted
 
+    async def _fetch_paginated_parallel(
+        self, base_select: str, batch_size: int = 1000
+    ) -> List[Dict[str, Any]]:
+        """Descarga todos los lotes de PostgREST en paralelo usando Content-Range."""
+        client = await self._get_client()
+        count_headers = {**self.headers, "Prefer": "count=exact"}
+        first_resp = await client.get(
+            f"{base_select}&limit={batch_size}&offset=0", headers=count_headers
+        )
+        first_resp.raise_for_status()
+        first_batch = first_resp.json()
+        if not isinstance(first_batch, list) or len(first_batch) < batch_size:
+            return first_batch if isinstance(first_batch, list) else []
+
+        all_rows: List[Dict[str, Any]] = list(first_batch)
+        content_range = first_resp.headers.get("content-range") or first_resp.headers.get("Content-Range") or ""
+        total_count: Optional[int] = None
+        if "/" in content_range:
+            total_part = content_range.rsplit("/", 1)[-1].strip()
+            if total_part.isdigit():
+                total_count = int(total_part)
+
+        if total_count is not None and total_count > batch_size:
+            offsets = list(range(batch_size, total_count, batch_size))
+            responses = await asyncio.gather(
+                *[
+                    client.get(
+                        f"{base_select}&limit={batch_size}&offset={off}",
+                        headers=self.headers,
+                    )
+                    for off in offsets
+                ]
+            )
+            for resp in responses:
+                resp.raise_for_status()
+                batch = resp.json()
+                if isinstance(batch, list):
+                    all_rows.extend(batch)
+            return all_rows
+
+        offset = batch_size
+        while True:
+            resp = await client.get(
+                f"{base_select}&limit={batch_size}&offset={offset}",
+                headers=self.headers,
+            )
+            resp.raise_for_status()
+            batch = resp.json()
+            if not batch:
+                break
+            all_rows.extend(batch)
+            if len(batch) < batch_size:
+                break
+            offset += batch_size
+        return all_rows
+
     async def get_catalog(self) -> List[Dict[str, Any]]:
-        """Obtiene todo el catálogo de libros paginando en lotes de 1000 (límite de PostgREST)."""
+        """Obtiene todo el catálogo de libros descargando los lotes en paralelo."""
         base_select = (
             f"{self.base_url}/libros?select="
             "id,isbn,titulo,anio_publicacion,edicion,portada_url,editorial_id,clasificacion_dewey,tipo_material_id,"
@@ -246,22 +316,17 @@ class SupabaseService:
             "resumenes_ia(resumen_texto,palabras_clave)"
             "&order=titulo.asc,id.asc"
         )
-        all_books: List[Dict[str, Any]] = []
-        batch_size = 1000
-        offset = 0
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            while True:
-                url = f"{base_select}&limit={batch_size}&offset={offset}"
-                resp = await client.get(url, headers=self.headers)
-                resp.raise_for_status()
-                batch = resp.json()
-                if not batch:
-                    break
-                all_books.extend(batch)
-                if len(batch) < batch_size:
-                    break
-                offset += batch_size
-        return all_books
+        return await self._fetch_paginated_parallel(base_select)
+
+    async def get_catalog_for_dashboard(self) -> List[Dict[str, Any]]:
+        """Consulta ligera del catálogo solo con los campos necesarios para el Dashboard."""
+        base_select = (
+            f"{self.base_url}/libros?select="
+            "id,titulo,clasificacion_dewey,"
+            "libro_temas(temas(nombre)),"
+            "ejemplares(estado)"
+        )
+        return await self._fetch_paginated_parallel(base_select)
 
     async def get_tipos_material(self) -> List[Dict[str, Any]]:
         """Consulta los tipos de material disponibles (Libro, Tesis, Donación, etc.)."""

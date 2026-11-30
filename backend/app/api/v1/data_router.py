@@ -26,8 +26,10 @@ router = APIRouter(prefix="/data", tags=["Datos Seguros de Supabase"])
 # CACHÉ EN MEMORIA PARA ENTIDADES FRECUENTES Y DASHBOARD
 # ==============================================================================
 _data_cache: Dict[str, Dict[str, Any]] = {}
-DATA_CACHE_TTL = 60.0       # segundos para tablas operativas
-LOOKUP_CACHE_TTL = 300.0    # segundos para catálogos casi estáticos
+_inflight_snapshot_task: Optional[asyncio.Task] = None
+DATA_CACHE_TTL = 60.0        # segundos para tablas operativas
+LOOKUP_CACHE_TTL = 300.0     # segundos para catálogos casi estáticos
+DASHBOARD_STALE_TTL = 300.0  # ventana SWR para servir al instante y refrescar en background
 
 def get_cached_data(key: str) -> Optional[Any]:
     cache_entry = _data_cache.get(key)
@@ -36,10 +38,12 @@ def get_cached_data(key: str) -> Optional[Any]:
             return cache_entry["data"]
     return None
 
-def set_cached_data(key: str, data: Any, ttl: float = DATA_CACHE_TTL) -> None:
+def set_cached_data(key: str, data: Any, ttl: float = DATA_CACHE_TTL, stale_ttl: float = 0.0) -> None:
+    now = time.time()
     _data_cache[key] = {
         "data": data,
-        "expires_at": time.time() + ttl
+        "expires_at": now + ttl,
+        "stale_until": now + ttl + stale_ttl,
     }
 
 def invalidate_data_cache(*keys: str) -> None:
@@ -1211,23 +1215,13 @@ def _fmt_spanish_date(iso_val: Optional[str]) -> str:
         return "—"
 
 
-@router.get("/dashboard-snapshot")
-async def get_dashboard_snapshot(admin: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
-    """
-    Calcula y retorna el snapshot compacto del Dashboard en el servidor (~10 KB),
-    reutilizando el caché en memoria y evitando transferir 4 tablas completas al navegador.
-    """
-    cached = get_cached_data("dashboard_snapshot")
-    if cached is not None:
-        return cached
-
-    async def _get_libros():
+async def _build_dashboard_snapshot() -> Dict[str, Any]:
+    """Construye el snapshot compacto del Dashboard usando consulta ligera si el catálogo no está en caché."""
+    async def _get_libros_for_snapshot():
         c = get_cached_data("libros")
         if c is not None:
             return c
-        data = await supabase_service.get_catalog()
-        set_cached_data("libros", data)
-        return data
+        return await supabase_service.get_catalog_for_dashboard()
 
     async def _get_prestamos():
         c = get_cached_data("prestamos")
@@ -1246,7 +1240,7 @@ async def get_dashboard_snapshot(admin: Dict[str, Any] = Depends(require_admin))
         return data
 
     libros, prestamos, usuarios, solicitudes = await asyncio.gather(
-        _get_libros(),
+        _get_libros_for_snapshot(),
         _get_prestamos(),
         _get_usuarios(),
         _fetch_solicitudes_admin_raw(),
@@ -1492,5 +1486,48 @@ async def get_dashboard_snapshot(admin: Dict[str, Any] = Depends(require_admin))
         "alerts": alerts,
         "lastSyncTime": f"hoy, {now_local.hour:02d}:{now_local.minute:02d} hrs",
     }
-    set_cached_data("dashboard_snapshot", snapshot)
+    set_cached_data("dashboard_snapshot", snapshot, ttl=DATA_CACHE_TTL, stale_ttl=DASHBOARD_STALE_TTL)
     return snapshot
+
+
+async def _get_or_compute_dashboard_snapshot() -> Dict[str, Any]:
+    """Singleflight: evita que múltiples peticiones simultáneas consulten Supabase en frío."""
+    global _inflight_snapshot_task
+    if _inflight_snapshot_task is not None and not _inflight_snapshot_task.done():
+        return await _inflight_snapshot_task
+
+    task = asyncio.create_task(_build_dashboard_snapshot())
+    _inflight_snapshot_task = task
+    try:
+        return await task
+    finally:
+        if _inflight_snapshot_task is task:
+            _inflight_snapshot_task = None
+
+
+async def warmup_dashboard_cache() -> None:
+    """Precalienta el snapshot del Dashboard y catálogos base en segundo plano al iniciar."""
+    try:
+        await _get_or_compute_dashboard_snapshot()
+        logger.info("[Warmup] Caché de Dashboard precalentado exitosamente.")
+    except Exception as exc:
+        logger.debug(f"[Warmup] Precalentamiento omitido o diferido: {exc}")
+
+
+@router.get("/dashboard-snapshot")
+async def get_dashboard_snapshot(admin: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
+    """
+    Calcula y retorna el snapshot compacto del Dashboard en el servidor (~10 KB),
+    usando SWR (sirve caché reciente al instante y refresca en segundo plano) y singleflight.
+    """
+    now = time.time()
+    entry = _data_cache.get("dashboard_snapshot")
+    if entry and entry.get("data") is not None:
+        if now < entry.get("expires_at", 0.0):
+            return entry["data"]
+        if now < entry.get("stale_until", 0.0):
+            if _inflight_snapshot_task is None or _inflight_snapshot_task.done():
+                asyncio.create_task(_get_or_compute_dashboard_snapshot())
+            return entry["data"]
+
+    return await _get_or_compute_dashboard_snapshot()
