@@ -351,6 +351,7 @@ export const UserBookDetailPage: React.FC = () => {
               src={book.coverUrl}
               alt={`Portada de ${book.title}`}
               className="book-detail-cover-img"
+              decoding="async"
               onError={() => setCoverImageError(true)}
             />
           ) : (

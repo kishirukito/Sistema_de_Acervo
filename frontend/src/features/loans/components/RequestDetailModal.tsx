@@ -278,7 +278,12 @@ export const RequestDetailModal: React.FC<RequestDetailModalProps> = ({
                 <img
                   src={request.bookCover}
                   alt={request.bookTitle}
+                  loading="lazy"
+                  decoding="async"
                   style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '6px' }}
+                  onError={(e) => {
+                    (e.target as HTMLElement).style.display = 'none';
+                  }}
                 />
               ) : (
                 <BookOpen size={28} />

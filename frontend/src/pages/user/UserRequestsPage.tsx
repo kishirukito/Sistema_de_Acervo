@@ -473,6 +473,11 @@ export const UserRequestsPage: React.FC = () => {
                           src={book.coverUrl}
                           alt={`Portada de ${bookTitle}`}
                           className="user-requests-cover-img"
+                          loading="lazy"
+                          decoding="async"
+                          onError={(e) => {
+                            (e.target as HTMLElement).style.display = 'none';
+                          }}
                         />
                       ) : (
                         <>

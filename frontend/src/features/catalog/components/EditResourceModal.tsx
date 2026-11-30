@@ -614,6 +614,8 @@ export const EditResourceModal: React.FC<EditResourceModalProps> = ({
                       src={coverUrl}
                       alt="Vista previa de portada"
                       className="edit-modal-cover-preview"
+                      loading="lazy"
+                      decoding="async"
                       onError={() => setCoverPreviewError(true)}
                     />
                   )}

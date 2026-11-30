@@ -87,6 +87,8 @@ export const BookSuccessPage: React.FC = () => {
                   src={book.coverUrl}
                   alt={`Portada de ${book.title}`}
                   className="book-success-cover-thumb"
+                  loading="lazy"
+                  decoding="async"
                   onError={(e) => {
                     // Fallback to initial box if image fails to load
                     (e.target as HTMLElement).style.display = 'none';

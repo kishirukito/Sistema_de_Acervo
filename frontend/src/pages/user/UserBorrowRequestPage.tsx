@@ -336,6 +336,10 @@ export const UserBorrowRequestPage: React.FC = () => {
                     src={book.coverUrl}
                     alt={`Portada de ${book.title}`}
                     className="borrow-request-cover-img"
+                    decoding="async"
+                    onError={(e) => {
+                      (e.target as HTMLElement).style.display = 'none';
+                    }}
                   />
                 ) : (
                   <>

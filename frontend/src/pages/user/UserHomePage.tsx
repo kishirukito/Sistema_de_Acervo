@@ -227,6 +227,8 @@ export const UserHomePage: React.FC = () => {
                       src={book.coverUrl}
                       alt={`Portada del libro ${book.title}`}
                       className="reader-book-cover-img"
+                      loading="lazy"
+                      decoding="async"
                       onError={() => setCoverErrors((prev) => ({ ...prev, [book.id]: true }))}
                     />
                   ) : (

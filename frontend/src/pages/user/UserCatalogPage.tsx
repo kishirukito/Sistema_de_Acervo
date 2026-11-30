@@ -807,6 +807,8 @@ export const UserCatalogPage: React.FC = () => {
                             src={book.coverUrl}
                             alt={book.title}
                             className="catalog-card-cover-img"
+                            loading="lazy"
+                            decoding="async"
                             onError={(e) => {
                               (e.target as HTMLElement).style.display = 'none';
                             }}

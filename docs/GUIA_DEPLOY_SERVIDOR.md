@@ -265,6 +265,28 @@ server {
     access_log /var/log/nginx/acervo_access.log;
     error_log  /var/log/nginx/acervo_error.log;
 
+    # Compresión gzip para texto, JS, CSS, JSON, SVG y fuentes
+    gzip on;
+    gzip_vary on;
+    gzip_proxied any;
+    gzip_comp_level 6;
+    gzip_min_length 256;
+    gzip_types text/plain text/css text/xml text/javascript application/javascript application/json application/xml image/svg+xml font/woff2;
+
+    # Caché larga e inmutable para assets con hash (/assets/) y fuentes (/fonts/)
+    location ~* ^/(assets|fonts)/ {
+        expires 1y;
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        try_files $uri =404;
+    }
+
+    # Caché moderada (7 días) para imágenes estables fuera de /assets/
+    location ~* \.(?:png|jpg|jpeg|webp|avif|gif|ico|svg)$ {
+        expires 7d;
+        add_header Cache-Control "public, max-age=604800";
+        try_files $uri =404;
+    }
+
     # Health check directo al backend
     location = /health {
         proxy_pass http://127.0.0.1:8000/health;
