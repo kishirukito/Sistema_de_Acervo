@@ -1,4 +1,9 @@
-import * as XLSX from 'xlsx';
+/**
+ * Carga la librería xlsx bajo demanda para no inflar el bundle inicial.
+ */
+async function loadXlsx() {
+  return import('xlsx');
+}
 
 /**
  * Normaliza una cadena de texto para comparación de cabeceras:
@@ -100,6 +105,7 @@ export async function parseSpreadsheetFile(
   file: File,
   type: 'books' | 'users'
 ): Promise<Array<Record<string, any>>> {
+  const XLSX = await loadXlsx();
   const buffer = await file.arrayBuffer();
   const workbook = XLSX.read(buffer, { type: 'array' });
 
@@ -137,7 +143,8 @@ export async function parseSpreadsheetFile(
 /**
  * Genera y descarga una plantilla oficial con ejemplos listos para rellenar.
  */
-export function downloadTemplate(type: 'books' | 'users', format: 'xlsx' | 'csv' = 'xlsx') {
+export async function downloadTemplate(type: 'books' | 'users', format: 'xlsx' | 'csv' = 'xlsx'): Promise<void> {
+  const XLSX = await loadXlsx();
   let sampleData: Record<string, any>[] = [];
   let fileName = '';
 

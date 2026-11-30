@@ -1,46 +1,65 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { createBrowserRouter, Navigate } from 'react-router-dom';
 import { useAuth } from '../features/auth/AuthContext';
 import { AdminLayout } from '../components/layout/AdminLayout';
 import { UserLayout } from '../components/layout/UserLayout';
+import { LoadingSpinner } from '../components/ui/LoadingSpinner';
 
-// Auth page
-import { LoginPage } from '../pages/auth/LoginPage';
-import { ForgotPasswordPage } from '../pages/auth/ForgotPasswordPage';
+const lazyNamed = <T extends Record<string, any>, K extends keyof T>(
+  loader: () => Promise<T>,
+  exportName: K
+) => lazy(() => loader().then((module) => ({ default: module[exportName] as React.ComponentType<any> })));
+
+const PageLoader: React.FC = () => (
+  <div style={{ padding: '3rem 1rem', display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '40vh' }}>
+    <LoadingSpinner center size="lg" text="Cargando módulo..." />
+  </div>
+);
+
+const withSuspense = (node: React.ReactNode) => (
+  <Suspense fallback={<PageLoader />}>{node}</Suspense>
+);
+
+// Auth pages
+const LoginPage = lazyNamed(() => import('../pages/auth/LoginPage'), 'LoginPage');
+const ForgotPasswordPage = lazyNamed(() => import('../pages/auth/ForgotPasswordPage'), 'ForgotPasswordPage');
 
 // Admin pages
-import { AdminDashboardPage } from '../pages/admin/AdminDashboardPage';
-import { AdminCatalogPage } from '../pages/admin/AdminCatalogPage';
-import { AdminNewBookPage } from '../pages/admin/AdminNewBookPage';
-import { BookSuccessPage } from '../pages/admin/BookSuccessPage';
-import { AdminCategoriesPage } from '../pages/admin/AdminCategoriesPage';
-import { AdminUsersPage } from '../pages/admin/AdminUsersPage';
-import { AdminRequestsPage } from '../pages/admin/AdminRequestsPage';
-import { AdminLoansPage } from '../pages/admin/AdminLoansPage';
-import { AdminNewLoanPage } from '../pages/admin/AdminNewLoanPage';
-import { LoanSuccessPage } from '../pages/admin/LoanSuccessPage';
-import { AdminReturnsPage } from '../pages/admin/AdminReturnsPage';
-import { AdminReturnConfirmationPlaceholderPage } from '../pages/admin/AdminReturnConfirmationPlaceholderPage';
-import { ReturnSuccessPage } from '../pages/admin/ReturnSuccessPage';
-import { AdminSmartSearchPage } from '../pages/admin/AdminSmartSearchPage';
-import { AdminReportsPage } from '../pages/admin/AdminReportsPage';
-import { AdminProfilePage } from '../pages/admin/AdminProfilePage';
-import { AdminActivityHistoryPage } from '../pages/admin/AdminActivityHistoryPage';
-import { SearchPage } from '../pages/search/SearchPage';
+const AdminDashboardPage = lazyNamed(() => import('../pages/admin/AdminDashboardPage'), 'AdminDashboardPage');
+const AdminCatalogPage = lazyNamed(() => import('../pages/admin/AdminCatalogPage'), 'AdminCatalogPage');
+const AdminNewBookPage = lazyNamed(() => import('../pages/admin/AdminNewBookPage'), 'AdminNewBookPage');
+const BookSuccessPage = lazyNamed(() => import('../pages/admin/BookSuccessPage'), 'BookSuccessPage');
+const AdminCategoriesPage = lazyNamed(() => import('../pages/admin/AdminCategoriesPage'), 'AdminCategoriesPage');
+const AdminUsersPage = lazyNamed(() => import('../pages/admin/AdminUsersPage'), 'AdminUsersPage');
+const AdminRequestsPage = lazyNamed(() => import('../pages/admin/AdminRequestsPage'), 'AdminRequestsPage');
+const AdminLoansPage = lazyNamed(() => import('../pages/admin/AdminLoansPage'), 'AdminLoansPage');
+const AdminNewLoanPage = lazyNamed(() => import('../pages/admin/AdminNewLoanPage'), 'AdminNewLoanPage');
+const LoanSuccessPage = lazyNamed(() => import('../pages/admin/LoanSuccessPage'), 'LoanSuccessPage');
+const AdminReturnsPage = lazyNamed(() => import('../pages/admin/AdminReturnsPage'), 'AdminReturnsPage');
+const AdminReturnConfirmationPlaceholderPage = lazyNamed(
+  () => import('../pages/admin/AdminReturnConfirmationPlaceholderPage'),
+  'AdminReturnConfirmationPlaceholderPage'
+);
+const ReturnSuccessPage = lazyNamed(() => import('../pages/admin/ReturnSuccessPage'), 'ReturnSuccessPage');
+const AdminSmartSearchPage = lazyNamed(() => import('../pages/admin/AdminSmartSearchPage'), 'AdminSmartSearchPage');
+const AdminReportsPage = lazyNamed(() => import('../pages/admin/AdminReportsPage'), 'AdminReportsPage');
+const AdminProfilePage = lazyNamed(() => import('../pages/admin/AdminProfilePage'), 'AdminProfilePage');
+const AdminActivityHistoryPage = lazyNamed(() => import('../pages/admin/AdminActivityHistoryPage'), 'AdminActivityHistoryPage');
+const SearchPage = lazyNamed(() => import('../pages/search/SearchPage'), 'SearchPage');
 
 // User pages
-import { UserHomePage } from '../pages/user/UserHomePage';
-import { UserCatalogPage } from '../pages/user/UserCatalogPage';
-import { UserBookDetailPage } from '../pages/user/UserBookDetailPage';
-import { UserBorrowRequestPage } from '../pages/user/UserBorrowRequestPage';
-import { UserRequestSuccessPage } from '../pages/user/UserRequestSuccessPage';
-import { UserRequestsPage } from '../pages/user/UserRequestsPage';
-import { UserRequestDetailPage } from '../pages/user/UserRequestDetailPage';
-import { UserLoansPage } from '../pages/user/UserLoansPage';
-import { UserProfilePage } from '../pages/user/UserProfilePage';
+const UserHomePage = lazyNamed(() => import('../pages/user/UserHomePage'), 'UserHomePage');
+const UserCatalogPage = lazyNamed(() => import('../pages/user/UserCatalogPage'), 'UserCatalogPage');
+const UserBookDetailPage = lazyNamed(() => import('../pages/user/UserBookDetailPage'), 'UserBookDetailPage');
+const UserBorrowRequestPage = lazyNamed(() => import('../pages/user/UserBorrowRequestPage'), 'UserBorrowRequestPage');
+const UserRequestSuccessPage = lazyNamed(() => import('../pages/user/UserRequestSuccessPage'), 'UserRequestSuccessPage');
+const UserRequestsPage = lazyNamed(() => import('../pages/user/UserRequestsPage'), 'UserRequestsPage');
+const UserRequestDetailPage = lazyNamed(() => import('../pages/user/UserRequestDetailPage'), 'UserRequestDetailPage');
+const UserLoansPage = lazyNamed(() => import('../pages/user/UserLoansPage'), 'UserLoansPage');
+const UserProfilePage = lazyNamed(() => import('../pages/user/UserProfilePage'), 'UserProfilePage');
 
 // Error page
-import { NotFoundPage } from '../pages/errors/NotFoundPage';
+const NotFoundPage = lazyNamed(() => import('../pages/errors/NotFoundPage'), 'NotFoundPage');
 
 const RootRedirect: React.FC = () => {
   const { user, isAuthenticated } = useAuth();
@@ -78,11 +97,11 @@ export const router = createBrowserRouter([
   },
   {
     path: '/login',
-    element: <LoginPage />,
+    element: withSuspense(<LoginPage />),
   },
   {
     path: '/forgot-password',
-    element: <ForgotPasswordPage />,
+    element: withSuspense(<ForgotPasswordPage />),
   },
   {
     path: '/solicitudes',
@@ -110,55 +129,55 @@ export const router = createBrowserRouter([
       },
       {
         path: 'dashboard',
-        element: <AdminDashboardPage />,
+        element: withSuspense(<AdminDashboardPage />),
       },
       {
         path: 'activity',
-        element: <AdminActivityHistoryPage />,
+        element: withSuspense(<AdminActivityHistoryPage />),
       },
       {
         path: 'historial',
-        element: <AdminActivityHistoryPage />,
+        element: withSuspense(<AdminActivityHistoryPage />),
       },
       {
         path: 'catalog',
-        element: <AdminCatalogPage />,
+        element: withSuspense(<AdminCatalogPage />),
       },
       {
         path: 'catalog/new',
-        element: <AdminNewBookPage />,
+        element: withSuspense(<AdminNewBookPage />),
       },
       {
         path: 'catalog/:bookId/success',
-        element: <BookSuccessPage />,
+        element: withSuspense(<BookSuccessPage />),
       },
       {
         path: 'catalog/success',
-        element: <BookSuccessPage />,
+        element: withSuspense(<BookSuccessPage />),
       },
       {
         path: 'categories',
-        element: <AdminCategoriesPage />,
+        element: withSuspense(<AdminCategoriesPage />),
       },
       {
         path: 'users',
-        element: <AdminUsersPage />,
+        element: withSuspense(<AdminUsersPage />),
       },
       {
         path: 'solicitudes',
-        element: <AdminRequestsPage />,
+        element: withSuspense(<AdminRequestsPage />),
       },
       {
         path: 'solicitudes-alumnos',
-        element: <AdminRequestsPage />,
+        element: withSuspense(<AdminRequestsPage />),
       },
       {
         path: 'solicitudes-prestamos',
-        element: <AdminRequestsPage />,
+        element: withSuspense(<AdminRequestsPage />),
       },
       {
         path: 'requests',
-        element: <AdminRequestsPage />,
+        element: withSuspense(<AdminRequestsPage />),
       },
       {
         path: 'loans/solicitudes',
@@ -170,39 +189,39 @@ export const router = createBrowserRouter([
       },
       {
         path: 'loans',
-        element: <AdminLoansPage />,
+        element: withSuspense(<AdminLoansPage />),
       },
       {
         path: 'loans/new',
-        element: <AdminNewLoanPage />,
+        element: withSuspense(<AdminNewLoanPage />),
       },
       {
         path: 'loans/:loanId/success',
-        element: <LoanSuccessPage />,
+        element: withSuspense(<LoanSuccessPage />),
       },
       {
         path: 'returns',
-        element: <AdminReturnsPage />,
+        element: withSuspense(<AdminReturnsPage />),
       },
       {
         path: 'returns/:loanId',
-        element: <AdminReturnConfirmationPlaceholderPage />,
+        element: withSuspense(<AdminReturnConfirmationPlaceholderPage />),
       },
       {
         path: 'returns/:loanId/success',
-        element: <ReturnSuccessPage />,
+        element: withSuspense(<ReturnSuccessPage />),
       },
       {
         path: 'search',
-        element: <AdminSmartSearchPage />,
+        element: withSuspense(<AdminSmartSearchPage />),
       },
       {
         path: 'reports',
-        element: <AdminReportsPage />,
+        element: withSuspense(<AdminReportsPage />),
       },
       {
         path: 'profile',
-        element: <AdminProfilePage />,
+        element: withSuspense(<AdminProfilePage />),
       },
     ],
   },
@@ -212,7 +231,7 @@ export const router = createBrowserRouter([
     children: [
       {
         index: true,
-        element: <SearchPage />,
+        element: withSuspense(<SearchPage />),
       },
     ],
   },
@@ -226,72 +245,72 @@ export const router = createBrowserRouter([
       },
       {
         path: 'home',
-        element: <UserHomePage />,
+        element: withSuspense(<UserHomePage />),
       },
       {
         path: 'catalog',
-        element: <UserCatalogPage />,
+        element: withSuspense(<UserCatalogPage />),
       },
       {
         path: 'catalog/:bookId',
-        element: <UserBookDetailPage />,
+        element: withSuspense(<UserBookDetailPage />),
       },
       {
         path: 'catalog/:bookId/request',
-        element: <UserBorrowRequestPage />,
+        element: withSuspense(<UserBorrowRequestPage />),
       },
       {
         path: 'catalog/:bookId/solicitar',
-        element: <UserBorrowRequestPage />,
+        element: withSuspense(<UserBorrowRequestPage />),
       },
       {
         path: 'catalog/:bookId/request/success/:requestId',
-        element: <UserRequestSuccessPage />,
+        element: withSuspense(<UserRequestSuccessPage />),
       },
       {
         path: 'catalog/:bookId/request/success',
-        element: <UserRequestSuccessPage />,
+        element: withSuspense(<UserRequestSuccessPage />),
       },
       {
         path: 'requests/:requestId/success',
-        element: <UserRequestSuccessPage />,
+        element: withSuspense(<UserRequestSuccessPage />),
       },
       {
         path: 'requests',
-        element: <UserRequestsPage />,
+        element: withSuspense(<UserRequestsPage />),
       },
       {
         path: 'solicitudes',
-        element: <UserRequestsPage />,
+        element: withSuspense(<UserRequestsPage />),
       },
       {
         path: 'solicitudes-alumnos',
-        element: <UserRequestsPage />,
+        element: withSuspense(<UserRequestsPage />),
       },
       {
         path: 'solicitudes-prestamos',
-        element: <UserRequestsPage />,
+        element: withSuspense(<UserRequestsPage />),
       },
       {
         path: 'solicitudes/:requestId',
-        element: <UserRequestDetailPage />,
+        element: withSuspense(<UserRequestDetailPage />),
       },
       {
         path: 'requests/:requestId',
-        element: <UserRequestDetailPage />,
+        element: withSuspense(<UserRequestDetailPage />),
       },
       {
         path: 'loans',
-        element: <UserLoansPage />,
+        element: withSuspense(<UserLoansPage />),
       },
       {
         path: 'profile',
-        element: <UserProfilePage />,
+        element: withSuspense(<UserProfilePage />),
       },
     ],
   },
   {
     path: '*',
-    element: <NotFoundPage />,
+    element: withSuspense(<NotFoundPage />),
   },
 ]);
