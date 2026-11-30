@@ -4,6 +4,9 @@ import { defineConfig } from 'vite'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
+  build: {
+    target: ['chrome109', 'firefox115'],
+  },
   server: {
     port: 5173,
     proxy: {
