@@ -9,6 +9,7 @@ import { supabase } from './supabase';
 import { MOCK_RESOURCES } from '../../features/catalog/catalog.mock';
 import type { Resource, ResourceStatus, MaterialTypeOption } from '../../features/catalog/catalog.types';
 import { getCategoryFullLabel } from '../../constants';
+import { fetchWithTimeout } from '../../utils/fetchWithTimeout';
 
 /**
  * Maps a raw Supabase `libros` row (with joined relations) to a `Resource`.
@@ -119,7 +120,7 @@ export async function fetchMaterialTypes(): Promise<MaterialTypeOption[]> {
     const headers: Record<string, string> = {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     };
-    const res = await fetch('/api/v1/data/tipos-material', { headers });
+    const res = await fetchWithTimeout('/api/v1/data/tipos-material', { headers });
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data)) {
@@ -155,7 +156,7 @@ export async function fetchCatalogResources(): Promise<Resource[]> {
     const headers: Record<string, string> = {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     };
-    const res = await fetch('/api/v1/data/libros', { headers });
+    const res = await fetchWithTimeout('/api/v1/data/libros', { headers });
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data) && data.length > 0) {

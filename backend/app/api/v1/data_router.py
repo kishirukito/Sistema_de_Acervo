@@ -23,40 +23,54 @@ from typing import List, Dict, Any, Optional
 router = APIRouter(prefix="/data", tags=["Datos Seguros de Supabase"])
 
 # ==============================================================================
-# CACHÉ EN MEMORIA PARA LIBROS Y CARRERAS (TTL 60 SEGUNDOS)
+# CACHÉ EN MEMORIA PARA ENTIDADES FRECUENTES Y DASHBOARD
 # ==============================================================================
-_data_cache: Dict[str, Dict[str, Any]] = {
-    "libros": {"data": None, "expires_at": 0.0},
-    "carreras": {"data": None, "expires_at": 0.0}
-}
-DATA_CACHE_TTL = 60.0 # segundos
+_data_cache: Dict[str, Dict[str, Any]] = {}
+DATA_CACHE_TTL = 60.0       # segundos para tablas operativas
+LOOKUP_CACHE_TTL = 300.0    # segundos para catálogos casi estáticos
 
-def get_cached_data(key: str) -> Optional[List[Dict[str, Any]]]:
+def get_cached_data(key: str) -> Optional[Any]:
     cache_entry = _data_cache.get(key)
-    if cache_entry and cache_entry["data"] is not None:
-        if time.time() < cache_entry["expires_at"]:
+    if cache_entry and cache_entry.get("data") is not None:
+        if time.time() < cache_entry.get("expires_at", 0.0):
             return cache_entry["data"]
     return None
 
-def set_cached_data(key: str, data: List[Dict[str, Any]]) -> None:
+def set_cached_data(key: str, data: Any, ttl: float = DATA_CACHE_TTL) -> None:
     _data_cache[key] = {
         "data": data,
-        "expires_at": time.time() + DATA_CACHE_TTL
+        "expires_at": time.time() + ttl
     }
 
+def invalidate_data_cache(*keys: str) -> None:
+    """Invalida claves específicas del caché operativo y siempre limpia dashboard_snapshot."""
+    _data_cache.pop("dashboard_snapshot", None)
+    for key in keys:
+        if key == "solicitudes":
+            for k in list(_data_cache.keys()):
+                if k == "solicitudes_admin" or k.startswith("solicitudes_user:"):
+                    _data_cache.pop(k, None)
+        else:
+            _data_cache.pop(key, None)
+
 def invalidate_books_cache() -> None:
-    """Invalida inmediatamente el caché de catálogo de libros."""
-    _data_cache["libros"] = {"data": None, "expires_at": 0.0}
+    """Invalida inmediatamente el caché de catálogo de libros y dashboard."""
+    invalidate_data_cache("libros")
 
 def invalidate_carreras_cache() -> None:
     """Invalida inmediatamente el caché de carreras."""
-    _data_cache["carreras"] = {"data": None, "expires_at": 0.0}
+    invalidate_data_cache("carreras")
 
 @router.get("/usuarios", response_model=List[Dict[str, Any]])
 async def get_all_usuarios(admin: Dict[str, Any] = Depends(require_admin)):
-    """Obtiene todos los usuarios de Supabase con carreras. Requiere rol administrativo."""
+    """Obtiene todos los usuarios de Supabase con carreras (caché 60s). Requiere rol administrativo."""
+    cached = get_cached_data("usuarios")
+    if cached is not None:
+        return cached
     try:
-        return await supabase_service.get_users()
+        data = await supabase_service.get_users()
+        set_cached_data("usuarios", data)
+        return data
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -180,7 +194,10 @@ async def post_usuario(
     }
 
     try:
-        return await supabase_service.create_user(user_row)
+        created = await supabase_service.create_user(user_row)
+        invalidate_data_cache("usuarios")
+        invalidate_siabuc_cache()
+        return created
     except Exception as e:
         err_str = str(e)
         resp_text = ""
@@ -331,6 +348,10 @@ async def bulk_create_usuarios(
         else:
             failed.append(r)
 
+    if successful:
+        invalidate_data_cache("usuarios")
+        invalidate_siabuc_cache()
+
     return {
         "total": len(items),
         "successful_count": len(successful),
@@ -341,9 +362,14 @@ async def bulk_create_usuarios(
 
 @router.get("/tipos-prestamo", response_model=List[Dict[str, Any]])
 async def get_all_tipos_prestamo(current_user: Dict[str, Any] = Depends(get_current_user)):
-    """Obtiene los tipos de préstamo activos del sistema."""
+    """Obtiene los tipos de préstamo activos del sistema con caché de 5 min."""
+    cached = get_cached_data("tipos_prestamo")
+    if cached is not None:
+        return cached
     try:
-        return await supabase_service.get_loan_types()
+        data = await supabase_service.get_loan_types()
+        set_cached_data("tipos_prestamo", data, LOOKUP_CACHE_TTL)
+        return data
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -352,13 +378,13 @@ async def get_all_tipos_prestamo(current_user: Dict[str, Any] = Depends(get_curr
 
 @router.get("/carreras", response_model=List[Dict[str, Any]])
 async def get_all_carreras(current_user: Dict[str, Any] = Depends(get_current_user)):
-    """Obtiene las carreras universitarias de la UNIPOLI ordenadas por nivel y nombre con caché de 60s."""
+    """Obtiene las carreras universitarias de la UNIPOLI ordenadas por nivel y nombre con caché de 5 min."""
     cached = get_cached_data("carreras")
     if cached is not None:
         return cached
     try:
         data = await supabase_service.get_carreras()
-        set_cached_data("carreras", data)
+        set_cached_data("carreras", data, LOOKUP_CACHE_TTL)
         return data
     except Exception as e:
         raise HTTPException(
@@ -368,9 +394,14 @@ async def get_all_carreras(current_user: Dict[str, Any] = Depends(get_current_us
 
 @router.get("/instituciones", response_model=List[Dict[str, Any]])
 async def get_all_instituciones(current_user: Dict[str, Any] = Depends(get_current_user)):
-    """Obtiene las instituciones y bibliotecas en convenio activas."""
+    """Obtiene las instituciones y bibliotecas en convenio activas con caché de 5 min."""
+    cached = get_cached_data("instituciones")
+    if cached is not None:
+        return cached
     try:
-        return await supabase_service.get_instituciones()
+        data = await supabase_service.get_instituciones()
+        set_cached_data("instituciones", data, LOOKUP_CACHE_TTL)
+        return data
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -384,7 +415,10 @@ async def create_institucion(
 ):
     """Registra una nueva institución o biblioteca externa en convenio. Requiere rol administrativo."""
     try:
-        return await supabase_service.create_institucion(payload)
+        created = await supabase_service.create_institucion(payload)
+        invalidate_data_cache("instituciones")
+        invalidate_siabuc_cache()
+        return created
     except ValueError as ve:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
     except Exception as e:
@@ -395,9 +429,14 @@ async def create_institucion(
 
 @router.get("/prestamos", response_model=List[Dict[str, Any]])
 async def get_all_prestamos(admin: Dict[str, Any] = Depends(require_admin)):
-    """Obtiene todos los préstamos institucionales de Supabase. Requiere rol administrativo."""
+    """Obtiene todos los préstamos institucionales de Supabase con caché de 60s. Requiere rol administrativo."""
+    cached = get_cached_data("prestamos")
+    if cached is not None:
+        return cached
     try:
-        return await supabase_service.get_loans()
+        data = await supabase_service.get_loans()
+        set_cached_data("prestamos", data)
+        return data
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -446,9 +485,14 @@ async def get_mis_prestamos(current_user: Dict[str, Any] = Depends(get_current_u
 
 @router.get("/tipos-material", response_model=List[Dict[str, Any]])
 async def get_tipos_material(current_user: Dict[str, Any] = Depends(get_current_user)):
-    """Obtiene el catálogo normalizado de tipos de material (Libro, Tesis, Donación, etc.)."""
+    """Obtiene el catálogo normalizado de tipos de material (Libro, Tesis, Donación, etc.) con caché de 5 min."""
+    cached = get_cached_data("tipos_material")
+    if cached is not None:
+        return cached
     try:
-        return await supabase_service.get_tipos_material()
+        data = await supabase_service.get_tipos_material()
+        set_cached_data("tipos_material", data, LOOKUP_CACHE_TTL)
+        return data
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -484,7 +528,7 @@ async def create_prestamo(
         admin_id = admin.get("id") or admin.get("sub")
         res = await supabase_service.create_loan(payload, authorized_by_admin_id=admin_id)
         invalidate_siabuc_cache()
-        invalidate_books_cache()
+        invalidate_data_cache("libros", "prestamos")
         return res
     except ValueError as ve:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
@@ -512,7 +556,7 @@ async def create_libro(
     try:
         res = await supabase_service.create_book(payload.model_dump())
         invalidate_siabuc_cache()
-        invalidate_books_cache()
+        invalidate_data_cache("libros", "prestamos")
         # Sincronización automática de embeddings
         if isinstance(res, dict) and res.get("id"):
             asyncio.create_task(VectorService.index_single_book(res["id"]))
@@ -664,7 +708,7 @@ async def delete_libro(
                 detail=result.get("message") or "No es posible eliminar el libro porque cuenta con ejemplares en préstamo activo."
             )
         invalidate_siabuc_cache()
-        invalidate_books_cache()
+        invalidate_data_cache("libros", "prestamos")
         # Eliminar del índice vectorial de forma asíncrona
         asyncio.create_task(VectorService.remove_book(clean_id))
         return {
@@ -709,6 +753,8 @@ async def delete_usuario(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=result.get("message") or "No es posible eliminar el usuario porque tiene préstamos activos."
             )
+        invalidate_data_cache("usuarios")
+        invalidate_siabuc_cache()
         return {
             "deleted": True,
             "id": clean_id,
@@ -746,7 +792,7 @@ async def delete_prestamo(
                 detail=f"No se encontró el préstamo con ID {clean_id}."
             )
         invalidate_siabuc_cache()
-        invalidate_books_cache()
+        invalidate_data_cache("libros", "prestamos")
         return {
             "deleted": True,
             "id": clean_id,
@@ -778,7 +824,7 @@ async def patch_libro(
         if result.get("status") == "not_found":
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"No se encontró el libro con ID {clean_id}.")
         invalidate_siabuc_cache()
-        invalidate_books_cache()
+        invalidate_data_cache("libros", "prestamos")
         # Sincronización automática de embeddings
         asyncio.create_task(VectorService.index_single_book(clean_id))
         return {"updated": True, "id": clean_id, "data": result.get("data")}
@@ -835,6 +881,8 @@ async def patch_usuario(
         result = await supabase_service.update_user(clean_id, payload)
         if result.get("status") == "not_found":
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"No se encontró el usuario con ID {clean_id}.")
+        invalidate_data_cache("usuarios")
+        invalidate_siabuc_cache()
         return {"updated": True, "id": clean_id, "data": result.get("data")}
     except HTTPException:
         raise
@@ -860,7 +908,7 @@ async def patch_prestamo(
         if result.get("status") == "not_found":
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"No se encontró el préstamo con ID {clean_id}.")
         invalidate_siabuc_cache()
-        invalidate_books_cache()
+        invalidate_data_cache("libros", "prestamos")
         return {"updated": True, "id": clean_id, "data": result.get("data")}
     except HTTPException:
         raise
@@ -871,10 +919,41 @@ async def patch_prestamo(
 # ENDPOINTS DE SOLICITUDES DE PRÉSTAMO (ALUMNOS Y ADMINISTRADORES)
 # ==============================================================================
 
+async def _fetch_solicitudes_admin_raw() -> List[Dict[str, Any]]:
+    cached = get_cached_data("solicitudes_admin")
+    if cached is not None:
+        return cached
+    url = (
+        f"{settings.SUPABASE_URL}/rest/v1/solicitudes_prestamo?select="
+        "id,folio,usuario_id,libro_id,fecha_solicitud,fecha_sugerida,lugar_recogida,estado,notas,atendido_por_id,fecha_atencion,"
+        "usuarios:usuarios!solicitudes_prestamo_usuario_id_fkey(id,nombre_completo,email,matricula_o_nomina,carreras(nombre)),"
+        "libros(id,titulo,isbn,portada_url,libro_autores(autores(nombre)))"
+        "&order=fecha_solicitud.desc"
+    )
+    headers = {
+        "apikey": settings.SUPABASE_SERVICE_ROLE_KEY,
+        "Authorization": f"Bearer {settings.SUPABASE_SERVICE_ROLE_KEY}"
+    }
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        resp = await client.get(url, headers=headers)
+        if resp.status_code in (400, 404):
+            fb = await client.get(
+                f"{settings.SUPABASE_URL}/rest/v1/solicitudes_prestamo?select=*&order=fecha_solicitud.desc",
+                headers=headers,
+            )
+            data = fb.json() if fb.is_success else []
+        elif not resp.is_success:
+            raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Error Supabase: {resp.text}")
+        else:
+            data = resp.json()
+    set_cached_data("solicitudes_admin", data)
+    return data
+
+
 @router.get("/solicitudes")
 async def get_solicitudes(current_user: Dict[str, Any] = Depends(get_current_user)):
     """
-    Obtiene las solicitudes de préstamo.
+    Obtiene las solicitudes de préstamo con caché en memoria.
     - Administrador: obtiene todas las solicitudes registradas con datos de usuario y libro.
     - Lector / Alumno: obtiene únicamente sus propias solicitudes.
     """
@@ -883,16 +962,26 @@ async def get_solicitudes(current_user: Dict[str, Any] = Depends(get_current_use
     user_kind = str(current_user.get("kind") or "").upper()
     is_admin = user_rol in ["admin", "personal"] or user_kind in ["ADMINISTRATIVE", "ADMIN"]
 
+    if is_admin:
+        try:
+            return await _fetch_solicitudes_admin_raw()
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+    user_cache_key = f"solicitudes_user:{user_id}"
+    cached = get_cached_data(user_cache_key)
+    if cached is not None:
+        return cached
+
     url = (
         f"{settings.SUPABASE_URL}/rest/v1/solicitudes_prestamo?select="
         "id,folio,usuario_id,libro_id,fecha_solicitud,fecha_sugerida,lugar_recogida,estado,notas,atendido_por_id,fecha_atencion,"
         "usuarios:usuarios!solicitudes_prestamo_usuario_id_fkey(id,nombre_completo,email,matricula_o_nomina,carreras(nombre)),"
         "libros(id,titulo,isbn,portada_url,libro_autores(autores(nombre)))"
-        "&order=fecha_solicitud.desc"
+        f"&order=fecha_solicitud.desc&usuario_id=eq.{user_id}"
     )
-    if not is_admin:
-        url += f"&usuario_id=eq.{user_id}"
-
     headers = {
         "apikey": settings.SUPABASE_SERVICE_ROLE_KEY,
         "Authorization": f"Bearer {settings.SUPABASE_SERVICE_ROLE_KEY}"
@@ -902,15 +991,15 @@ async def get_solicitudes(current_user: Dict[str, Any] = Depends(get_current_use
         async with httpx.AsyncClient(timeout=10.0) as client:
             resp = await client.get(url, headers=headers)
             if resp.status_code == 404 or resp.status_code == 400:
-                # Fallback simple sin joins anidados en caso de error de relación
-                fallback_url = f"{settings.SUPABASE_URL}/rest/v1/solicitudes_prestamo?select=*&order=fecha_solicitud.desc"
-                if not is_admin:
-                    fallback_url += f"&usuario_id=eq.{user_id}"
+                fallback_url = f"{settings.SUPABASE_URL}/rest/v1/solicitudes_prestamo?select=*&order=fecha_solicitud.desc&usuario_id=eq.{user_id}"
                 fb_resp = await client.get(fallback_url, headers=headers)
-                return fb_resp.json() if fb_resp.is_success else []
-            if not resp.is_success:
+                data = fb_resp.json() if fb_resp.is_success else []
+            elif not resp.is_success:
                 raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Error Supabase: {resp.text}")
-            return resp.json()
+            else:
+                data = resp.json()
+            set_cached_data(user_cache_key, data, 30.0)
+            return data
     except HTTPException:
         raise
     except Exception as e:
@@ -962,6 +1051,8 @@ async def create_solicitud(
             # Retorna el error descriptivo o fallback
             return {"success": False, "folio": folio, "message": "Solicitud recibida (modo contingencia)."}
         created = resp.json()
+        invalidate_data_cache("solicitudes")
+        invalidate_siabuc_cache()
         return {"success": True, "data": created[0] if created else record}
 
 @router.patch("/solicitudes/{solicitud_id}")
@@ -1005,6 +1096,8 @@ async def patch_solicitud(
         resp = await client.patch(url, headers=headers, json=update_payload)
         if not resp.is_success:
             raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Error al actualizar la solicitud.")
+        invalidate_data_cache("solicitudes")
+        invalidate_siabuc_cache()
         return {"updated": True, "id": clean_id, "data": resp.json()}
 
 
@@ -1059,3 +1152,345 @@ async def admin_reset_user_password(
 
     _reset_requests.pop(clean_id, None)
     return {"temp_password": temp_password}
+
+
+# ==============================================================================
+# DASHBOARD SNAPSHOT COMPACTO (EVITA DESCARGAR 4 TABLAS COMPLETAS AL CLIENTE)
+# ==============================================================================
+
+_DASHBOARD_MONTH_NAMES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"]
+_DEWEY_DASHBOARD_LABELS = {
+    "0": "000 — Ciencias de las Computadoras, Información y Obras Generales",
+    "1": "100 — Filosofía y Psicología",
+    "2": "200 — Religión",
+    "3": "300 — Ciencias Sociales",
+    "4": "400 — Lenguas",
+    "5": "500 — Ciencias",
+    "6": "600 — Tecnología",
+    "7": "700 — Artes y Recreación",
+    "8": "800 — Literatura",
+    "9": "900 — Historia y Geografía",
+}
+
+
+def _classify_book_dashboard(book: Dict[str, Any]) -> str:
+    dewey = str(book.get("clasificacion_dewey") or "").strip()
+    if dewey and dewey[0].isdigit():
+        lbl = _DEWEY_DASHBOARD_LABELS.get(dewey[0])
+        if lbl:
+            return lbl
+
+    libro_temas = book.get("libro_temas")
+    if isinstance(libro_temas, list):
+        for lt in libro_temas:
+            if not isinstance(lt, dict):
+                continue
+            tema = lt.get("temas") if isinstance(lt.get("temas"), dict) else {}
+            codigo = str(tema.get("codigo") or "").strip()
+            if codigo and codigo[0].isdigit() and codigo[0] in _DEWEY_DASHBOARD_LABELS:
+                return _DEWEY_DASHBOARD_LABELS[codigo[0]]
+            nombre = str(tema.get("nombre") or lt.get("nombre") or "").strip()
+            if nombre and nombre[0].isdigit() and nombre[0] in _DEWEY_DASHBOARD_LABELS:
+                return _DEWEY_DASHBOARD_LABELS[nombre[0]]
+
+    title = str(book.get("titulo") or "").lower()
+    if any(w in title for w in ("prince", "principito", "quijote", "soledad", "poema")):
+        return _DEWEY_DASHBOARD_LABELS["8"]
+    if any(w in title for w in ("historia", "geografía", "guerra")):
+        return _DEWEY_DASHBOARD_LABELS["9"]
+    return _DEWEY_DASHBOARD_LABELS["0"]
+
+
+def _fmt_spanish_date(iso_val: Optional[str]) -> str:
+    if not iso_val:
+        return "—"
+    try:
+        dt = datetime.fromisoformat(str(iso_val).replace("Z", "+00:00"))
+        return f"{dt.day:02d} {_DASHBOARD_MONTH_NAMES[dt.month - 1]} {dt.year}"
+    except Exception:
+        return "—"
+
+
+@router.get("/dashboard-snapshot")
+async def get_dashboard_snapshot(admin: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
+    """
+    Calcula y retorna el snapshot compacto del Dashboard en el servidor (~10 KB),
+    reutilizando el caché en memoria y evitando transferir 4 tablas completas al navegador.
+    """
+    cached = get_cached_data("dashboard_snapshot")
+    if cached is not None:
+        return cached
+
+    async def _get_libros():
+        c = get_cached_data("libros")
+        if c is not None:
+            return c
+        data = await supabase_service.get_catalog()
+        set_cached_data("libros", data)
+        return data
+
+    async def _get_prestamos():
+        c = get_cached_data("prestamos")
+        if c is not None:
+            return c
+        data = await supabase_service.get_loans()
+        set_cached_data("prestamos", data)
+        return data
+
+    async def _get_usuarios():
+        c = get_cached_data("usuarios")
+        if c is not None:
+            return c
+        data = await supabase_service.get_users()
+        set_cached_data("usuarios", data)
+        return data
+
+    libros, prestamos, usuarios, solicitudes = await asyncio.gather(
+        _get_libros(),
+        _get_prestamos(),
+        _get_usuarios(),
+        _fetch_solicitudes_admin_raw(),
+    )
+
+    total_solicitudes = len(solicitudes)
+    pending_solicitudes = sum(
+        1 for s in solicitudes
+        if str(s.get("status") or s.get("estado") or "").upper() in ("PENDING", "PENDIENTE")
+    )
+
+    total_books = len(libros)
+    total_ejemplares = 0
+    disponibles_ejemplares = 0
+    exhausted_books = 0
+    category_counts: Dict[str, int] = {}
+
+    for b in libros:
+        ej_list = b.get("ejemplares") if isinstance(b.get("ejemplares"), list) else []
+        b_total = len(ej_list)
+        b_disp = sum(1 for e in ej_list if isinstance(e, dict) and e.get("estado") == "disponible")
+        total_ejemplares += b_total
+        disponibles_ejemplares += b_disp
+        if b_total > 0 and b_disp == 0:
+            exhausted_books += 1
+        cat_lbl = _classify_book_dashboard(b)
+        category_counts[cat_lbl] = category_counts.get(cat_lbl, 0) + 1
+
+    now_utc = datetime.now(timezone.utc)
+    now_local = datetime.now()
+    current_year = now_local.year
+    in_48_hours_ts = now_utc.timestamp() + 48 * 3600
+
+    active_loans = 0
+    overdue_loans = 0
+    due_soon_loans = 0
+    monthly_counts = {m: 0 for m in _DASHBOARD_MONTH_NAMES}
+    prestamos_with_sort: List[tuple[float, Dict[str, Any]]] = []
+
+    for p in prestamos:
+        estado = str(p.get("estado") or "").lower()
+        is_returned = estado == "devuelto" or bool(p.get("fecha_devolucion_real"))
+        due_iso = p.get("fecha_limite_devolucion")
+        due_dt: Optional[datetime] = None
+        if due_iso:
+            try:
+                due_dt = datetime.fromisoformat(str(due_iso).replace("Z", "+00:00"))
+                if due_dt.tzinfo is None:
+                    due_dt = due_dt.replace(tzinfo=timezone.utc)
+            except Exception:
+                due_dt = None
+
+        is_overdue = not is_returned and (estado == "vencido" or (due_dt is not None and due_dt < now_utc))
+        if not is_returned:
+            active_loans += 1
+            if is_overdue:
+                overdue_loans += 1
+            elif due_dt is not None and now_utc.timestamp() <= due_dt.timestamp() <= in_48_hours_ts:
+                due_soon_loans += 1
+
+        fp = p.get("fecha_prestamo")
+        if fp:
+            try:
+                fp_dt = datetime.fromisoformat(str(fp).replace("Z", "+00:00"))
+                if fp_dt.year == current_year:
+                    m_name = _DASHBOARD_MONTH_NAMES[fp_dt.month - 1]
+                    monthly_counts[m_name] += 1
+            except Exception:
+                pass
+
+        sort_iso = p.get("fecha_devolucion_real") or fp
+        sort_ts = 0.0
+        if sort_iso:
+            try:
+                s_dt = datetime.fromisoformat(str(sort_iso).replace("Z", "+00:00"))
+                if s_dt.tzinfo is None:
+                    s_dt = s_dt.replace(tzinfo=timezone.utc)
+                sort_ts = s_dt.timestamp()
+            except Exception:
+                pass
+        prestamos_with_sort.append((sort_ts, p))
+
+    prestamos_with_sort.sort(key=lambda item: item[0], reverse=True)
+
+    recent_activities = []
+    for idx, (_, p) in enumerate(prestamos_with_sort[:8]):
+        estado = str(p.get("estado") or "").lower()
+        is_returned = estado == "devuelto" or bool(p.get("fecha_devolucion_real"))
+        due_iso = p.get("fecha_limite_devolucion")
+        due_dt = None
+        if due_iso:
+            try:
+                due_dt = datetime.fromisoformat(str(due_iso).replace("Z", "+00:00"))
+                if due_dt.tzinfo is None:
+                    due_dt = due_dt.replace(tzinfo=timezone.utc)
+            except Exception:
+                due_dt = None
+        is_overdue = not is_returned and (estado == "vencido" or (due_dt is not None and due_dt < now_utc))
+        status_lbl = "Devuelto" if is_returned else ("Vencido" if is_overdue else "Activo")
+
+        u = p.get("usuarios") if isinstance(p.get("usuarios"), dict) else {}
+        inst = p.get("instituciones_convenio") if isinstance(p.get("instituciones_convenio"), dict) else {}
+        if u.get("nombre_completo"):
+            user_name = u["nombre_completo"]
+        elif inst.get("nombre"):
+            user_name = f"{inst['nombre']} ({inst['nombre_biblioteca']})" if inst.get("nombre_biblioteca") else inst["nombre"]
+        elif p.get("responsable_externo_nombre"):
+            user_name = p["responsable_externo_nombre"]
+        else:
+            user_name = "Usuario"
+
+        ej = p.get("ejemplares") if isinstance(p.get("ejemplares"), dict) else {}
+        lb = ej.get("libros") if isinstance(ej.get("libros"), dict) else {}
+        book_title = lb.get("titulo") or "Recurso bibliográfico"
+
+        recent_activities.append({
+            "id": p.get("id") or f"act-real-{idx}",
+            "type": "Devolución" if is_returned else "Préstamo",
+            "user": user_name,
+            "resource": book_title,
+            "date": _fmt_spanish_date(p.get("fecha_devolucion_real") or p.get("fecha_prestamo")),
+            "status": status_lbl,
+        })
+
+    alerts = []
+    if overdue_loans > 0:
+        alerts.append({
+            "id": "alert-overdue",
+            "title": "Préstamos vencidos",
+            "text": f"Hay {overdue_loans} préstamo(s) con fecha vencida que requieren devolución inmediata.",
+            "type": "error",
+            "actionUrl": "/admin/returns?status=OVERDUE",
+            "actionText": "Ir a Devoluciones",
+        })
+    if due_soon_loans > 0:
+        alerts.append({
+            "id": "alert-due-soon",
+            "title": "Próximos a vencer",
+            "text": f"{due_soon_loans} préstamo(s) vencerán dentro de las próximas 48 horas.",
+            "type": "warning",
+            "actionUrl": "/admin/loans?status=DUE_SOON",
+            "actionText": "Ver Préstamos",
+        })
+    if exhausted_books > 0:
+        alerts.append({
+            "id": "alert-exhausted",
+            "title": "Ejemplares agotados",
+            "text": f"{exhausted_books} libro(s) tienen todos sus ejemplares prestados actualmente.",
+            "type": "warning",
+            "actionUrl": "/admin/catalog?status=LOANED",
+            "actionText": "Ver Catálogo",
+        })
+    if not alerts:
+        alerts.append({
+            "id": "alert-ok",
+            "title": "Todo en orden",
+            "text": "No hay préstamos vencidos ni alertas pendientes en el acervo.",
+            "type": "success",
+        })
+
+    student_count = teacher_count = admin_count = graduate_count = external_count = 0
+    for u in usuarios:
+        if str(u.get("estado") or "").lower() != "activo":
+            continue
+        rol = str(u.get("rol") or "").lower()
+        dep = str(u.get("dependencia_o_area") or u.get("carrera_o_dependencia") or "").lower()
+        if rol in ("admin", "personal"):
+            admin_count += 1
+        elif any(w in dep for w in ("docente", "profesor", "maestro")):
+            teacher_count += 1
+        elif "egresado" in dep:
+            graduate_count += 1
+        elif "externo" in dep:
+            external_count += 1
+        else:
+            student_count += 1
+
+    active_total = student_count + teacher_count + admin_count + graduate_count + external_count
+    def _pct(cnt: int) -> float:
+        return round((cnt / active_total) * 1000) / 10 if active_total > 0 else 0.0
+
+    snapshot = {
+        "metrics": [
+            {
+                "id": "metric-books",
+                "title": "TOTAL DE LIBROS",
+                "value": total_books,
+                "trend": f"{disponibles_ejemplares} disponibles / {total_ejemplares} totales",
+                "trendType": "neutral",
+                "iconType": "book",
+                "accentColor": "#1E3A5F",
+                "badgeBgColor": "#EFF6FF",
+                "navigateTo": "/admin/catalog",
+            },
+            {
+                "id": "metric-active-loans",
+                "title": "PRÉSTAMOS ACTIVOS",
+                "value": active_loans,
+                "trend": f"{active_loans} en circulación",
+                "trendType": "neutral",
+                "iconType": "book-open",
+                "accentColor": "#27AE60",
+                "badgeBgColor": "#DDF5E7",
+                "navigateTo": "/admin/loans",
+            },
+            {
+                "id": "metric-overdue",
+                "title": "PRÉSTAMOS VENCIDOS",
+                "value": overdue_loans,
+                "trend": f"{overdue_loans} requieren atención" if overdue_loans > 0 else "Sin adeudos pendientes",
+                "trendType": "negative" if overdue_loans > 0 else "positive",
+                "iconType": "clock",
+                "accentColor": "#EB5757",
+                "badgeBgColor": "#FDE2E2",
+                "navigateTo": "/admin/returns",
+            },
+            {
+                "id": "metric-requests",
+                "title": "SOLICITUDES",
+                "value": total_solicitudes,
+                "trend": f"{pending_solicitudes} por revisar" if pending_solicitudes > 0 else f"{total_solicitudes} registradas",
+                "trendType": "positive" if pending_solicitudes > 0 else "neutral",
+                "iconType": "inbox",
+                "accentColor": "#D97706",
+                "badgeBgColor": "#FEF3C7",
+                "navigateTo": "/admin/solicitudes",
+            },
+        ],
+        "monthlyLoans": [{"month": m, "loans": monthly_counts[m]} for m in _DASHBOARD_MONTH_NAMES],
+        "categoryConsults": sorted(
+            [{"category": k, "count": v} for k, v in category_counts.items()],
+            key=lambda x: x["count"],
+            reverse=True,
+        ),
+        "activeUsersByType": [
+            {"id": "STUDENT", "label": "Alumnos", "count": student_count, "percentage": _pct(student_count), "color": "#7C3AED", "bgLight": "#F5F3FF"},
+            {"id": "TEACHER", "label": "Docentes", "count": teacher_count, "percentage": _pct(teacher_count), "color": "#4F46E5", "bgLight": "#EEF2FF"},
+            {"id": "ADMINISTRATIVE", "label": "Administrativos", "count": admin_count, "percentage": _pct(admin_count), "color": "#0284C7", "bgLight": "#E0F2FE"},
+            {"id": "GRADUATE", "label": "Egresados", "count": graduate_count, "percentage": _pct(graduate_count), "color": "#059669", "bgLight": "#ECFDF5"},
+            {"id": "EXTERNAL", "label": "Externos", "count": external_count, "percentage": _pct(external_count), "color": "#D97706", "bgLight": "#FEF3C7"},
+        ],
+        "recentActivities": recent_activities,
+        "alerts": alerts,
+        "lastSyncTime": f"hoy, {now_local.hour:02d}:{now_local.minute:02d} hrs",
+    }
+    set_cached_data("dashboard_snapshot", snapshot)
+    return snapshot

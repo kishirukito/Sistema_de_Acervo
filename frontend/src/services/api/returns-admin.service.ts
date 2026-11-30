@@ -3,6 +3,7 @@
  */
 
 import type { ReturnRecord, ReturnsSummaryData, LoanStatus, NormalUserCategory } from '../../features/returns/returns.types';
+import { fetchWithTimeout } from '../../utils/fetchWithTimeout';
 
 const AVATAR_COLORS = ['#2F80ED', '#27AE60', '#D97706', '#8B5CF6', '#06B6D4', '#EC4899'];
 
@@ -135,7 +136,7 @@ export async function fetchReturnRecordById(loanId: string): Promise<ReturnRecor
 
   // 2. Consulta fallback a la lista general
   try {
-    const res = await fetch('/api/v1/data/prestamos', { headers });
+    const res = await fetchWithTimeout('/api/v1/data/prestamos', { headers });
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data)) {
@@ -162,7 +163,7 @@ export async function fetchReturnRecords(): Promise<ReturnRecord[]> {
     const headers: Record<string, string> = {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     };
-    const res = await fetch('/api/v1/data/prestamos', { headers });
+    const res = await fetchWithTimeout('/api/v1/data/prestamos', { headers });
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data)) {

@@ -10,6 +10,7 @@
 
 import type { BorrowRequest } from '../../types';
 import { getUserBorrowRequests, USER_REQUESTS_STORAGE_KEY } from './requests.service';
+import { fetchWithTimeout } from '../../utils/fetchWithTimeout';
 
 // ─── Query Keys ───────────────────────────────────────────────────────────────
 
@@ -62,7 +63,7 @@ export async function fetchUserSolicitudes(
     const token = localStorage.getItem('acervo_token');
     if (!token) throw new Error('no-token');
 
-    const res = await fetch('/api/v1/data/solicitudes', {
+    const res = await fetchWithTimeout('/api/v1/data/solicitudes', {
       headers: { Authorization: `Bearer ${token}` },
     });
 
@@ -105,7 +106,7 @@ export async function fetchAdminSolicitudes(): Promise<BorrowRequest[]> {
       ? { Authorization: `Bearer ${token}` }
       : {};
 
-    const res = await fetch('/api/v1/data/solicitudes', { headers });
+    const res = await fetchWithTimeout('/api/v1/data/solicitudes', { headers });
     if (!res.ok) throw new Error(`http-${res.status}`);
 
     const data: any[] = await res.json();

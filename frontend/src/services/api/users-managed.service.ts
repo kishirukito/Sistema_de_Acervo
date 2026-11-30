@@ -4,6 +4,7 @@
  */
 
 import { supabase } from './supabase';
+import { fetchWithTimeout } from '../../utils/fetchWithTimeout';
 import type { ManagedUser, UsersMetricsData, UserStatus } from '../../features/users/users.types';
 
 const AVATAR_COLORS = ['#2F80ED', '#27AE60', '#D97706', '#8B5CF6', '#06B6D4', '#EC4899', '#F59E0B', '#6366F1', '#EF4444', '#14B8A6'];
@@ -125,7 +126,7 @@ export async function fetchManagedUsers(): Promise<ManagedUser[]> {
     const headers: Record<string, string> = {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     };
-    const res = await fetch('/api/v1/data/usuarios', { headers });
+    const res = await fetchWithTimeout('/api/v1/data/usuarios', { headers });
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data) && data.length > 0) {

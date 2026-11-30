@@ -17,6 +17,7 @@ import {
   BIBLIOGRAPHIC_CATEGORIES,
   getCategoryFullLabel,
 } from '../../constants/categories';
+import { fetchWithTimeout } from '../../utils/fetchWithTimeout';
 
 export interface DashboardSnapshot {
   metrics: MetricData[];
@@ -36,21 +37,22 @@ const MONTH_NAMES = [
 /**
  * Helper to fetch with bearer token from localStorage
  */
-async function apiGet<T>(endpoint: string): Promise<T[]> {
+async function apiGet<T>(endpoint: string, signal?: AbortSignal): Promise<T[]> {
   try {
     const token = localStorage.getItem('acervo_token');
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     };
-    const res = await fetch(endpoint, { headers });
+    const res = await fetchWithTimeout(endpoint, { headers, signal });
     if (!res.ok) {
       console.warn(`[DashboardService] GET ${endpoint} returned ${res.status}`);
       return [];
     }
     const data = await res.json();
     return Array.isArray(data) ? data : [];
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.name === 'AbortError') throw err;
     console.error(`[DashboardService] Network error fetching ${endpoint}:`, err);
     return [];
   }
@@ -115,12 +117,30 @@ function classifyBook(book: any): string {
  * Primary aggregator: fetches real data from backend endpoints and calculates
  * all widgets of the dashboard without any fake data.
  */
-export async function fetchDashboardSnapshot(): Promise<DashboardSnapshot> {
+export async function fetchDashboardSnapshot(signal?: AbortSignal): Promise<DashboardSnapshot> {
+  try {
+    const token = localStorage.getItem('acervo_token');
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    };
+    const snapRes = await fetchWithTimeout('/api/v1/data/dashboard-snapshot', { headers, signal });
+    if (snapRes.ok) {
+      const snap = await snapRes.json();
+      if (snap && Array.isArray(snap.metrics)) {
+        return snap as DashboardSnapshot;
+      }
+    }
+  } catch (err: any) {
+    if (err?.name === 'AbortError') throw err;
+    console.warn('[DashboardService] Snapshot endpoint unavailable, falling back to aggregated endpoints');
+  }
+
   const [libros, prestamos, usuarios, solicitudesApi] = await Promise.all([
-    apiGet<any>('/api/v1/data/libros'),
-    apiGet<any>('/api/v1/data/prestamos'),
-    apiGet<any>('/api/v1/data/usuarios'),
-    apiGet<any>('/api/v1/data/solicitudes'),
+    apiGet<any>('/api/v1/data/libros', signal),
+    apiGet<any>('/api/v1/data/prestamos', signal),
+    apiGet<any>('/api/v1/data/usuarios', signal),
+    apiGet<any>('/api/v1/data/solicitudes', signal),
   ]);
 
   // Si la API no devolvió solicitudes directas, fallback al servicio de solicitudes

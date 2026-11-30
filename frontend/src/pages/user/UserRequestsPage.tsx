@@ -29,7 +29,7 @@ import { CustomSelect } from '../../components/ui/CustomSelect';
 import './UserRequestsPage.css';
 
 /** Polling interval for cross-session sync (admin changes visible to user). */
-const REQUESTS_POLL_INTERVAL_MS = 20_000;
+const REQUESTS_POLL_INTERVAL_MS = 45_000;
 
 interface CoverVisualMetadata {
   gradient: string;

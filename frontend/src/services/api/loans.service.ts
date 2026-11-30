@@ -1,5 +1,6 @@
 import { apiClient } from './client';
 import type { Loan, LoanStatus } from '../../types';
+import { fetchWithTimeout } from '../../utils/fetchWithTimeout';
 
 /**
  * Consulta segura de préstamos del usuario autenticado en FastAPI / Supabase.
@@ -14,7 +15,7 @@ export async function fetchMyLoans(): Promise<Loan[]> {
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  const res = await fetch('/api/v1/data/mis-prestamos', { headers });
+  const res = await fetchWithTimeout('/api/v1/data/mis-prestamos', { headers });
   if (!res.ok) {
     if (res.status === 401) {
       throw new Error('Sesión no autorizada o expirada. Por favor inicia sesión nuevamente.');

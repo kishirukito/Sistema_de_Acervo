@@ -3,6 +3,7 @@
  */
 
 import { supabase } from './supabase';
+import { fetchWithTimeout } from '../../utils/fetchWithTimeout';
 import type { Loan, LoansSummaryData, LoanStatus, NormalUserCategory } from '../../features/loans/loans.types';
 
 const AVATAR_COLORS = ['#2F80ED', '#27AE60', '#D97706', '#8B5CF6', '#06B6D4', '#EC4899'];
@@ -152,7 +153,7 @@ export async function fetchAdminLoans(): Promise<Loan[]> {
     const headers: Record<string, string> = {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     };
-    const res = await fetch('/api/v1/data/prestamos', { headers });
+    const res = await fetchWithTimeout('/api/v1/data/prestamos', { headers });
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data) && data.length > 0) {

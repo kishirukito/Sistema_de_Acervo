@@ -25,7 +25,7 @@ export const AdminDashboardPage: React.FC = () => {
   // Regreso en < 60s: datos visibles inmediatamente desde caché sin re-fetch.
   const { data, isLoading } = useQuery({
     queryKey: [DASHBOARD_KEY],
-    queryFn: fetchDashboardSnapshot,
+    queryFn: ({ signal }) => fetchDashboardSnapshot(signal),
     staleTime: 60_000,          // 1 minuto — estadísticas no cambian en segundos
     refetchOnWindowFocus: false, // Evita re-fetch al cambiar de pestaña
     retry: 1,
