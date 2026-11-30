@@ -3,7 +3,12 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from openpyxl import load_workbook
 
-from app.services.report_builder import REPORT_CATALOG, build_report_model
+from app.services.report_builder import (
+    REPORT_CATALOG,
+    build_report_model,
+    paginate_report_model,
+    invalidate_report_model_cache,
+)
 from app.services.report_exporters import export_report_to_pdf, export_report_to_xlsx
 
 
@@ -202,3 +207,47 @@ async def test_empty_period_shows_sin_datos():
 
     pdf_bytes = export_report_to_pdf(model)
     assert pdf_bytes.startswith(b"%PDF-")
+
+
+@pytest.mark.asyncio
+async def test_report_model_cache_search_and_pagination():
+    invalidate_report_model_cache()
+    mock_fetch = AsyncMock(return_value=SAMPLE_SOURCES)
+    with patch(
+        "app.services.report_builder._fetch_supabase_report_sources",
+        new=mock_fetch,
+    ):
+        model_full = await build_report_model(
+            report_id="rep-carreras",
+            start_date="2026-01-01",
+            end_date="2026-12-31",
+            search_query="",
+        )
+        # Segunda llamada con búsqueda debe usar la caché de fuentes sin volver a consultar
+        model_search = await build_report_model(
+            report_id="rep-carreras",
+            start_date="2026-01-01",
+            end_date="2026-12-31",
+            search_query="Alumno",
+        )
+        model_no_match = await build_report_model(
+            report_id="rep-carreras",
+            start_date="2026-01-01",
+            end_date="2026-12-31",
+            search_query="ZZZ_INEXISTENTE",
+        )
+
+    assert mock_fetch.await_count == 1
+    assert len(model_full["rows"]) == 1
+    assert len(model_search["rows"]) == 1
+    assert len(model_no_match["rows"]) == 0
+
+    # Paginación real de vista previa
+    many_rows = [{"folio": f"PR-{i:03d}"} for i in range(60)]
+    paginated = paginate_report_model({**model_full, "rows": many_rows}, page=2, page_size=25)
+    assert paginated["total_rows"] == 60
+    assert paginated["page"] == 2
+    assert paginated["page_size"] == 25
+    assert paginated["total_pages"] == 3
+    assert len(paginated["rows"]) == 25
+    assert paginated["rows"][0]["folio"] == "PR-025"

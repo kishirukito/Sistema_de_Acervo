@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   X,
   FileSpreadsheet,
@@ -97,16 +97,21 @@ export const ReportTemplateModal: React.FC<ReportTemplateModalProps> = ({
   const [exportingFormat, setExportingFormat] = useState<'excel' | 'pdf' | null>(null);
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(25);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const requestSeqRef = useRef<number>(0);
 
   useEffect(() => {
     setCurrentPage(1);
   }, [selectedReportId, startDate, endDate, debouncedSearch, pageSize]);
 
-  const totalRows = reportModel?.rows.length ?? 0;
-  const totalPages = Math.max(1, Math.ceil(totalRows / pageSize));
+  const totalRows = reportModel?.total_rows ?? reportModel?.rows.length ?? 0;
+  const totalPages = reportModel?.total_pages ?? Math.max(1, Math.ceil(totalRows / pageSize));
   const safePage = Math.min(currentPage, totalPages);
   const paginatedRows = useMemo(() => {
     if (!reportModel?.rows) return [];
+    if (typeof reportModel.total_rows === 'number') {
+      return reportModel.rows;
+    }
     const startIdx = (safePage - 1) * pageSize;
     return reportModel.rows.slice(startIdx, startIdx + pageSize);
   }, [reportModel, safePage, pageSize]);
@@ -126,6 +131,13 @@ export const ReportTemplateModal: React.FC<ReportTemplateModalProps> = ({
 
   const loadModel = useCallback(async () => {
     if (!isOpen) return;
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    const reqId = ++requestSeqRef.current;
+
     setIsLoading(true);
     setErrorMsg(null);
     try {
@@ -134,18 +146,33 @@ export const ReportTemplateModal: React.FC<ReportTemplateModalProps> = ({
         startDate: startDate || undefined,
         endDate: endDate || undefined,
         search: debouncedSearch,
+        page: currentPage,
+        pageSize,
+        signal: controller.signal,
       });
+      if (reqId !== requestSeqRef.current) return;
       setReportModel(model);
     } catch (err: any) {
+      if (err?.name === 'AbortError' || controller.signal.aborted) {
+        return;
+      }
+      if (reqId !== requestSeqRef.current) return;
       setErrorMsg(err?.message || 'No se pudo cargar el reporte desde el servidor.');
       setReportModel(null);
     } finally {
-      setIsLoading(false);
+      if (reqId === requestSeqRef.current) {
+        setIsLoading(false);
+      }
     }
-  }, [isOpen, selectedReportId, startDate, endDate, debouncedSearch]);
+  }, [isOpen, selectedReportId, startDate, endDate, debouncedSearch, currentPage, pageSize]);
 
   useEffect(() => {
     loadModel();
+    return () => {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+    };
   }, [loadModel]);
 
   const handleApplyPreset = (preset: 'all' | 'month' | 'quarter' | 'semester' | 'year' | 'c1' | 'c2_ago' | 'c3_sep') => {
@@ -499,7 +526,7 @@ export const ReportTemplateModal: React.FC<ReportTemplateModalProps> = ({
                   <div className="report-table-title-group">
                     <h3 className="report-table-main-title">DETALLE COMPLETO DEL REPORTE</h3>
                     <span className="report-table-count">
-                      {reportModel.rows.length} registro(s) · La búsqueda escrita afecta pantalla, Excel y PDF
+                      {totalRows} registro(s) · La búsqueda escrita afecta pantalla, Excel y PDF
                     </span>
                   </div>
 
@@ -542,7 +569,7 @@ export const ReportTemplateModal: React.FC<ReportTemplateModalProps> = ({
                       </tr>
                     </thead>
                     <tbody>
-                      {reportModel.rows.length === 0 ? (
+                      {totalRows === 0 ? (
                         <tr>
                           <td colSpan={reportModel.columns.length} className="report-table-empty">
                             Sin datos para el periodo
@@ -562,7 +589,7 @@ export const ReportTemplateModal: React.FC<ReportTemplateModalProps> = ({
                         ))
                       )}
 
-                      {reportModel.rows.length > 0 && reportModel.total_row && (
+                      {totalRows > 0 && reportModel.total_row && (
                         <tr className="report-row-summary">
                           {reportModel.columns.map((col) => (
                             <td key={col.key} style={{ textAlign: col.align || 'left' }}>

@@ -306,16 +306,22 @@ export async function fetchReportModel(params: {
   startDate?: string;
   endDate?: string;
   search?: string;
+  page?: number;
+  pageSize?: number;
+  signal?: AbortSignal;
 }): Promise<ReportModel> {
   const qs = new URLSearchParams();
   qs.set('report_id', params.reportId);
   if (params.startDate) qs.set('start_date', params.startDate);
   if (params.endDate) qs.set('end_date', params.endDate);
   if (params.search && params.search.trim()) qs.set('search', params.search.trim());
+  qs.set('page', String(params.page ?? 1));
+  qs.set('page_size', String(params.pageSize ?? 25));
 
-  const res = await fetch(`/api/v1/reports/model?${qs.toString()}`, {
+  const res = await fetchWithTimeout(`/api/v1/reports/model?${qs.toString()}`, {
     method: 'GET',
     headers: getAuthHeaders(),
+    signal: params.signal,
   });
   if (!res.ok) {
     let detail = `Error ${res.status} al consultar el modelo del reporte.`;

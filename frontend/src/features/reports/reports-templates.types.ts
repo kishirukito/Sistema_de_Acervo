@@ -64,6 +64,10 @@ export interface ReportModel {
   charts: ReportChartSpec[];
   columns: ReportColumnDef[];
   rows: Record<string, any>[];
+  total_rows?: number;
+  page?: number;
+  page_size?: number;
+  total_pages?: number;
   total_row?: Record<string, any>;
   recommendations: string[];
   methodology: ReportMethodology;

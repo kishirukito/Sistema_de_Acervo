@@ -7,7 +7,12 @@ import time
 import re
 from app.core.config import settings
 from app.core.security import require_admin
-from app.services.report_builder import build_report_model, REPORT_CATALOG
+from app.services.report_builder import (
+    build_report_model,
+    paginate_report_model,
+    invalidate_report_model_cache,
+    REPORT_CATALOG,
+)
 from app.services.report_exporters import export_report_to_xlsx, export_report_to_pdf
 from typing import Dict, Any, List, Optional
 from datetime import datetime, timezone
@@ -22,9 +27,10 @@ _siabuc_section_cache: Dict[str, Dict[str, Any]] = {}
 _last_overdue_sync_ts: float = 0.0
 
 def invalidate_siabuc_cache():
-    """Invalida inmediatamente la caché de estadísticas SIABUC."""
+    """Invalida inmediatamente la caché de estadísticas SIABUC y modelos de reporte."""
     _siabuc_cache.clear()
     _siabuc_section_cache.clear()
+    invalidate_report_model_cache()
 
 DEWEY_LABELS = {
     "000": "000 Obras Generales y Computación",
@@ -1368,18 +1374,21 @@ async def get_report_model_endpoint(
     start_date: Optional[str] = Query(None, description="Fecha inicial YYYY-MM-DD"),
     end_date: Optional[str] = Query(None, description="Fecha final YYYY-MM-DD"),
     search: str = Query("", description="Texto de búsqueda aplicado al detalle"),
+    page: int = Query(1, ge=1, description="Página de la tabla de detalle"),
+    page_size: int = Query(25, ge=1, le=200, description="Filas por página en vista previa"),
     admin: Dict[str, Any] = Depends(require_admin),
 ) -> Dict[str, Any]:
     """
-    Retorna el modelo común del reporte (pantalla, Excel y PDF usan exactamente este corte real).
+    Retorna el modelo común del reporte paginado para vista previa (KPIs, gráficas y página solicitada).
     """
     try:
-        return await build_report_model(
+        model = await build_report_model(
             report_id=report_id,
             start_date=start_date,
             end_date=end_date,
             search_query=search,
         )
+        return paginate_report_model(model, page=page, page_size=page_size)
     except Exception as exc:
         raise HTTPException(
             status_code=500,

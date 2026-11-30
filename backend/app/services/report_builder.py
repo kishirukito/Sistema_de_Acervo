@@ -2,9 +2,22 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
+import copy
+import time
 import httpx
 
 from app.core.config import settings
+
+# Caché en memoria de fuentes y modelos de reporte (TTL 90s)
+_REPORT_CACHE_TTL_SECONDS = 90.0
+_report_sources_cache: Dict[str, Dict[str, Any]] = {}
+_report_model_cache: Dict[str, Dict[str, Any]] = {}
+
+
+def invalidate_report_model_cache() -> None:
+    """Invalida la caché de fuentes y modelos construidos de reportes."""
+    _report_sources_cache.clear()
+    _report_model_cache.clear()
 
 
 REPORT_CATALOG: List[Dict[str, str]] = [
@@ -113,7 +126,28 @@ def _matches_search(row: Dict[str, Any], search_query: str) -> bool:
     return any(q in str(v).lower() for v in row.values() if v is not None)
 
 
-async def _fetch_supabase_report_sources() -> Dict[str, List[Dict[str, Any]]]:
+def _append_postgrest_date_range(
+    url: str,
+    column: str,
+    start_date: Optional[str],
+    end_date: Optional[str],
+) -> str:
+    params: List[str] = []
+    if start_date and start_date.strip():
+        params.append(f"{column}=gte.{start_date.strip()}T00:00:00")
+    if end_date and end_date.strip():
+        params.append(f"{column}=lte.{end_date.strip()}T23:59:59")
+    if not params:
+        return url
+    sep = "&" if "?" in url else "?"
+    return f"{url}{sep}{'&'.join(params)}"
+
+
+async def _fetch_supabase_report_sources(
+    report_id: Optional[str] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+) -> Dict[str, List[Dict[str, Any]]]:
     headers = {
         "apikey": settings.SUPABASE_SERVICE_ROLE_KEY,
         "Authorization": f"Bearer {settings.SUPABASE_SERVICE_ROLE_KEY}",
@@ -122,15 +156,16 @@ async def _fetch_supabase_report_sources() -> Dict[str, List[Dict[str, Any]]]:
 
     async with httpx.AsyncClient(timeout=30.0) as client:
         # Sincronizar préstamos activos vencidos antes de consultar
-        try:
-            now_iso = datetime.now(timezone.utc).isoformat()
-            await client.patch(
-                f"{base}/rest/v1/prestamos?estado=eq.activo&fecha_limite_devolucion=lte.{now_iso}&fecha_devolucion_real=is.null",
-                json={"estado": "vencido"},
-                headers=headers,
-            )
-        except Exception:
-            pass
+        if report_id in (None, "rep-carreras", "rep-morosidad", "rep-acervo", "rep-convenios"):
+            try:
+                now_iso = datetime.now(timezone.utc).isoformat()
+                await client.patch(
+                    f"{base}/rest/v1/prestamos?estado=eq.activo&fecha_limite_devolucion=lte.{now_iso}&fecha_devolucion_real=is.null",
+                    json={"estado": "vencido"},
+                    headers=headers,
+                )
+            except Exception:
+                pass
 
         async def get_with_fallback(primary_url: str, fallback_url: str) -> List[Dict[str, Any]]:
             """Consulta todas las filas paginando en lotes de 1000 (límite de PostgREST)."""
@@ -166,7 +201,7 @@ async def _fetch_supabase_report_sources() -> Dict[str, List[Dict[str, Any]]]:
 
         import asyncio
 
-        prestamos_primary = (
+        prestamos_primary = _append_postgrest_date_range(
             f"{base}/rest/v1/prestamos?select="
             "id,usuario_id,ejemplar_id,tipo_prestamo_id,fecha_prestamo,fecha_limite_devolucion,fecha_devolucion_real,estado,notas,renovaciones_count,"
             "institucion_id,folio_oficio,responsable_externo_nombre,responsable_externo_cargo,responsable_externo_contacto,"
@@ -174,25 +209,37 @@ async def _fetch_supabase_report_sources() -> Dict[str, List[Dict[str, Any]]]:
             "usuarios:usuarios!prestamos_usuario_id_fkey(id,nombre_completo,email,matricula_o_nomina,telefono,rol,dependencia_o_area,carrera_id,tipos_usuario(nombre),carreras(id,nivel,nombre)),"
             "instituciones_convenio(id,nombre,nombre_biblioteca,clave_convenio,responsable_titular,responsable_email,responsable_telefono,activa),"
             "ejemplares(id,estado,codigo_inventario,ubicacion_estante,libros(id,titulo,isbn,edicion,anio_publicacion,clasificacion_dewey,editoriales(nombre),libro_autores(autores(nombre))))"
-            "&order=fecha_prestamo.desc"
+            "&order=fecha_prestamo.desc",
+            "fecha_prestamo",
+            start_date,
+            end_date,
         )
-        prestamos_fallback = (
+        prestamos_fallback = _append_postgrest_date_range(
             f"{base}/rest/v1/prestamos?select="
             "*,tipos_prestamo(id,clave,nombre),"
             "usuarios:usuarios!prestamos_usuario_id_fkey(id,nombre_completo,email,matricula_o_nomina,telefono,rol,dependencia_o_area,carrera_id,tipos_usuario(nombre),carreras(id,nivel,nombre)),"
             "instituciones_convenio(id,nombre,nombre_biblioteca),"
             "ejemplares(id,estado,codigo_inventario,libros(id,titulo,clasificacion_dewey))"
-            "&order=fecha_prestamo.desc"
+            "&order=fecha_prestamo.desc",
+            "fecha_prestamo",
+            start_date,
+            end_date,
         )
 
-        sanciones_primary = (
+        sanciones_primary = _append_postgrest_date_range(
             f"{base}/rest/v1/sanciones_multas?select="
             "id,usuario_id,tipo_sancion,monto_multa,estado_pago,motivo,created_at,"
             "usuarios(id,nombre_completo,email,matricula_o_nomina,dependencia_o_area,carreras(nombre))"
-            "&order=created_at.desc"
+            "&order=created_at.desc",
+            "created_at",
+            start_date,
+            end_date,
         )
-        sanciones_fallback = (
-            f"{base}/rest/v1/sanciones_multas?select=*,usuarios(id,nombre_completo,email,matricula_o_nomina)&order=created_at.desc"
+        sanciones_fallback = _append_postgrest_date_range(
+            f"{base}/rest/v1/sanciones_multas?select=*,usuarios(id,nombre_completo,email,matricula_o_nomina)&order=created_at.desc",
+            "created_at",
+            start_date,
+            end_date,
         )
 
         libros_primary = (
@@ -207,22 +254,37 @@ async def _fetch_supabase_report_sources() -> Dict[str, List[Dict[str, Any]]]:
             f"{base}/rest/v1/libros?select=id,titulo,anio_publicacion,clasificacion_dewey,created_at&order=titulo.asc,id.asc"
         )
 
-        ejemplares_primary = (
+        ejemplares_primary = _append_postgrest_date_range(
             f"{base}/rest/v1/ejemplares?select="
             "id,libro_id,codigo_inventario,estado,ubicacion_estante,observaciones,created_at,"
             "libros(id,isbn,titulo,anio_publicacion,edicion,clasificacion_dewey,editoriales(nombre),libro_autores(autores(nombre)))"
-            "&order=codigo_inventario.asc,id.asc"
+            "&order=codigo_inventario.asc,id.asc",
+            "created_at",
+            start_date,
+            end_date,
         )
-        ejemplares_fallback = (
-            f"{base}/rest/v1/ejemplares?select=id,libro_id,codigo_inventario,estado,ubicacion_estante,observaciones,created_at&order=id.asc"
+        ejemplares_fallback = _append_postgrest_date_range(
+            f"{base}/rest/v1/ejemplares?select=id,libro_id,codigo_inventario,estado,ubicacion_estante,observaciones,created_at&order=id.asc",
+            "created_at",
+            start_date,
+            end_date,
         )
 
-        solicitudes_primary = (
+        solicitudes_primary = _append_postgrest_date_range(
             f"{base}/rest/v1/solicitudes_prestamo?select="
             "id,folio,usuario_id,libro_id,fecha_solicitud,estado"
-            "&order=fecha_solicitud.desc"
+            "&estado=in.(pendiente,aprobada)"
+            "&order=fecha_solicitud.desc",
+            "fecha_solicitud",
+            start_date,
+            end_date,
         )
-        solicitudes_fallback = f"{base}/rest/v1/solicitudes_prestamo?select=*"
+        solicitudes_fallback = _append_postgrest_date_range(
+            f"{base}/rest/v1/solicitudes_prestamo?select=*",
+            "fecha_solicitud",
+            start_date,
+            end_date,
+        )
 
         instituciones_primary = (
             f"{base}/rest/v1/instituciones_convenio?select="
@@ -230,6 +292,115 @@ async def _fetch_supabase_report_sources() -> Dict[str, List[Dict[str, Any]]]:
             "&order=nombre.asc"
         )
         instituciones_fallback = f"{base}/rest/v1/instituciones_convenio?select=*"
+
+        sources: Dict[str, List[Dict[str, Any]]] = {
+            "prestamos": [],
+            "sanciones": [],
+            "libros": [],
+            "ejemplares": [],
+            "solicitudes": [],
+            "instituciones": [],
+        }
+
+        if report_id == "rep-carreras":
+            p_url = _append_postgrest_date_range(
+                f"{base}/rest/v1/prestamos?select="
+                "id,usuario_id,ejemplar_id,fecha_prestamo,fecha_limite_devolucion,fecha_devolucion_real,estado,"
+                "institucion_id,responsable_externo_nombre,"
+                "tipos_prestamo(id,clave,nombre),"
+                "usuarios:usuarios!prestamos_usuario_id_fkey(id,nombre_completo,matricula_o_nomina,rol,dependencia_o_area,tipos_usuario(nombre),carreras(id,nivel,nombre)),"
+                "instituciones_convenio(id,nombre),"
+                "ejemplares(id,libros(id,titulo,clasificacion_dewey))"
+                "&order=fecha_prestamo.desc",
+                "fecha_prestamo",
+                start_date,
+                end_date,
+            )
+            sources["prestamos"] = await get_with_fallback(p_url, prestamos_fallback)
+            return sources
+
+        if report_id == "rep-sanciones":
+            sources["sanciones"] = await get_with_fallback(sanciones_primary, sanciones_fallback)
+            return sources
+
+        if report_id == "rep-inventario":
+            ej_rows, pr_counts_rows = await asyncio.gather(
+                get_with_fallback(ejemplares_primary, ejemplares_fallback),
+                get_with_fallback(f"{base}/rest/v1/prestamos?select=ejemplar_id&order=id.asc", f"{base}/rest/v1/prestamos?select=ejemplar_id"),
+            )
+            sources["ejemplares"] = ej_rows
+            sources["prestamos"] = pr_counts_rows
+            return sources
+
+        if report_id == "rep-acervo":
+            p_acervo_url = _append_postgrest_date_range(
+                f"{base}/rest/v1/prestamos?select="
+                "id,ejemplar_id,fecha_prestamo,fecha_limite_devolucion,fecha_devolucion_real,estado,"
+                "ejemplares(id,libros(id))"
+                "&order=fecha_prestamo.desc",
+                "fecha_prestamo",
+                start_date,
+                end_date,
+            )
+            libros_rows, prestamos_rows, sols_rows = await asyncio.gather(
+                get_with_fallback(libros_primary, libros_fallback),
+                get_with_fallback(p_acervo_url, prestamos_fallback),
+                get_with_fallback(solicitudes_primary, solicitudes_fallback),
+            )
+            sources["libros"] = libros_rows
+            sources["prestamos"] = prestamos_rows
+            sources["solicitudes"] = sols_rows
+            return sources
+
+        if report_id == "rep-morosidad":
+            p_mor_url = _append_postgrest_date_range(
+                f"{base}/rest/v1/prestamos?select="
+                "id,usuario_id,ejemplar_id,fecha_prestamo,fecha_limite_devolucion,fecha_devolucion_real,estado,"
+                "usuarios:usuarios!prestamos_usuario_id_fkey(id,nombre_completo,email,matricula_o_nomina,telefono,dependencia_o_area,carreras(nombre)),"
+                "ejemplares(id,libros(id,titulo))"
+                "&fecha_devolucion_real=is.null&order=fecha_limite_devolucion.asc",
+                "fecha_limite_devolucion",
+                start_date,
+                end_date,
+            )
+            sources["prestamos"] = await get_with_fallback(p_mor_url, prestamos_fallback)
+            return sources
+
+        if report_id == "rep-convenios":
+            p_conv_url = _append_postgrest_date_range(
+                f"{base}/rest/v1/prestamos?select="
+                "id,fecha_prestamo,institucion_id,folio_oficio,instituciones_convenio(id,nombre)"
+                "&institucion_id=not.is.null&order=fecha_prestamo.desc",
+                "fecha_prestamo",
+                start_date,
+                end_date,
+            )
+            inst_rows, p_conv_rows = await asyncio.gather(
+                get_with_fallback(instituciones_primary, instituciones_fallback),
+                get_with_fallback(p_conv_url, prestamos_fallback),
+            )
+            sources["instituciones"] = inst_rows
+            sources["prestamos"] = p_conv_rows
+            return sources
+
+        if report_id == "rep-cedula":
+            p_ced_url = _append_postgrest_date_range(
+                f"{base}/rest/v1/prestamos?select="
+                "usuario_id,fecha_prestamo,tipo_prestamo,renovaciones_count,tipos_prestamo(clave)"
+                "&order=fecha_prestamo.desc",
+                "fecha_prestamo",
+                start_date,
+                end_date,
+            )
+            p_ced_rows, lib_ids, ej_ids = await asyncio.gather(
+                get_with_fallback(p_ced_url, prestamos_fallback),
+                get_with_fallback(f"{base}/rest/v1/libros?select=id&order=id.asc", f"{base}/rest/v1/libros?select=id"),
+                get_with_fallback(f"{base}/rest/v1/ejemplares?select=id&order=id.asc", f"{base}/rest/v1/ejemplares?select=id"),
+            )
+            sources["prestamos"] = p_ced_rows
+            sources["libros"] = lib_ids
+            sources["ejemplares"] = ej_ids
+            return sources
 
         results = await asyncio.gather(
             get_with_fallback(prestamos_primary, prestamos_fallback),
@@ -297,8 +468,80 @@ def _compute_loan_status_and_delay(loan: Dict[str, Any], now_ref: datetime) -> T
     return "Activo", 0
 
 
+def paginate_report_model(
+    model: Dict[str, Any],
+    page: int = 1,
+    page_size: int = 25,
+) -> Dict[str, Any]:
+    """Retorna una vista paginada del modelo sin mutar el modelo completo en caché."""
+    all_rows = model.get("rows") or []
+    total_rows = len(all_rows)
+    safe_page_size = max(1, min(page_size, 200))
+    total_pages = max(1, (total_rows + safe_page_size - 1) // safe_page_size)
+    safe_page = max(1, min(page, total_pages))
+    start_idx = (safe_page - 1) * safe_page_size
+    end_idx = start_idx + safe_page_size
+
+    paginated = dict(model)
+    paginated["rows"] = all_rows[start_idx:end_idx]
+    paginated["total_rows"] = total_rows
+    paginated["page"] = safe_page
+    paginated["page_size"] = safe_page_size
+    paginated["total_pages"] = total_pages
+    return paginated
+
+
 async def build_report_model(
     report_id: str,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    search_query: str = "",
+) -> Dict[str, Any]:
+    meta = next((r for r in REPORT_CATALOG if r["id"] == report_id), REPORT_CATALOG[0])
+    canonical_id = meta["id"]
+    s_norm = start_date.strip() if isinstance(start_date, str) and start_date.strip() else ""
+    e_norm = end_date.strip() if isinstance(end_date, str) and end_date.strip() else ""
+    q_norm = search_query.strip() if isinstance(search_query, str) else ""
+    cache_key = f"{canonical_id}:{s_norm}:{e_norm}"
+    now_ts = time.time()
+
+    if not q_norm:
+        cached_model = _report_model_cache.get(cache_key)
+        if cached_model is not None and now_ts < cached_model.get("expires_at", 0):
+            return copy.deepcopy(cached_model["data"])
+
+    cached_sources = _report_sources_cache.get(cache_key)
+    if cached_sources is not None and now_ts < cached_sources.get("expires_at", 0):
+        sources = cached_sources["data"]
+    else:
+        sources = await _fetch_supabase_report_sources(
+            report_id=canonical_id,
+            start_date=s_norm or None,
+            end_date=e_norm or None,
+        )
+        _report_sources_cache[cache_key] = {
+            "data": sources,
+            "expires_at": time.time() + _REPORT_CACHE_TTL_SECONDS,
+        }
+
+    model = _build_report_model_from_sources(
+        report_id=canonical_id,
+        sources=sources,
+        start_date=s_norm or None,
+        end_date=e_norm or None,
+        search_query=q_norm,
+    )
+    if not q_norm:
+        _report_model_cache[cache_key] = {
+            "data": copy.deepcopy(model),
+            "expires_at": time.time() + _REPORT_CACHE_TTL_SECONDS,
+        }
+    return model
+
+
+def _build_report_model_from_sources(
+    report_id: str,
+    sources: Dict[str, List[Dict[str, Any]]],
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
     search_query: str = "",
@@ -331,13 +574,12 @@ async def build_report_model(
     generated_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     cutoff_date = end_date if end_date else datetime.now().strftime("%Y-%m-%d")
 
-    sources = await _fetch_supabase_report_sources()
-    prestamos_all = sources["prestamos"]
-    sanciones_all = sources["sanciones"]
-    libros_all = sources["libros"]
-    ejemplares_all = sources["ejemplares"]
-    solicitudes_all = sources["solicitudes"]
-    instituciones_all = sources["instituciones"]
+    prestamos_all = sources.get("prestamos", [])
+    sanciones_all = sources.get("sanciones", [])
+    libros_all = sources.get("libros", [])
+    ejemplares_all = sources.get("ejemplares", [])
+    solicitudes_all = sources.get("solicitudes", [])
+    instituciones_all = sources.get("instituciones", [])
 
     filters_applied = [
         {"label": "Periodo consultado", "value": period_label},
