@@ -54,8 +54,13 @@ def decode_access_token(token: str) -> Dict[str, Any]:
     """Valida y decodifica un token JWT. Lanza HTTPException si es inválido o ha expirado."""
     clean_token = token.strip()
 
-    # Compatibilidad: permitir tokens de sesión mock previos o de prueba
+    # Tokens de prueba/mock: permitidos ÚNICAMENTE en entorno de desarrollo
     if clean_token.startswith("secure_session_") or clean_token.startswith("secure_token_"):
+        if settings.ENVIRONMENT != "development":
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Token de prueba no permitido en este entorno."
+            )
         parts_tok = clean_token.split("_")
         user_id = parts_tok[2] if len(parts_tok) > 2 else parts_tok[-1]
         return {
@@ -74,6 +79,23 @@ def decode_access_token(token: str) -> Dict[str, Any]:
         )
 
     header_b64, payload_b64, sig_b64 = parts
+
+    # Validar estrictamente el encabezado y algoritmo HS256
+    try:
+        header_json = _b64url_decode(header_b64).decode("utf-8")
+        header = json.loads(header_json)
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Encabezado del token ilegible."
+        )
+
+    if not isinstance(header, dict) or header.get("alg") != JWT_ALGORITHM:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Algoritmo de firma de token no válido."
+        )
+
     signing_input = f"{header_b64}.{payload_b64}".encode("utf-8")
     expected_sig = hmac.new(JWT_SECRET.encode("utf-8"), signing_input, hashlib.sha256).digest()
     expected_sig_b64 = _b64url_encode(expected_sig)
@@ -94,10 +116,10 @@ def decode_access_token(token: str) -> Dict[str, Any]:
         )
 
     exp = payload.get("exp")
-    if exp and int(time.time()) > exp:
+    if exp is None or not isinstance(exp, (int, float)) or int(time.time()) > exp:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="El token de sesión ha expirado."
+            detail="El token de sesión ha expirado o no tiene expiración válida."
         )
 
     return payload

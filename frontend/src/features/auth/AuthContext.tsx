@@ -11,8 +11,6 @@ interface AuthContextType {
   isAuthenticated: boolean;
   login: (emailOrUser: string | User) => Promise<User>;
   updateCurrentUser: (updatedUser: Partial<User>) => void;
-  loginAsAdmin: () => void;
-  loginAsStudent: () => void;
   logout: () => void;
 }
 
@@ -79,38 +77,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   };
 
-  const loginAsAdmin = () => {
-    const adminUser: User = {
-      id: 'a0000000-0000-0000-0000-000000000001',
-      name: 'Administrador General',
-      email: 'admin@upd.edu.mx',
-      kind: 'ADMINISTRATIVE',
-      role: 'ADMIN',
-      status: 'ACTIVE',
-      identifierCode: 'EMP-001',
-      departmentOrCareer: 'Dirección de Biblioteca',
-      createdAt: new Date().toISOString(),
-    };
-    setUser(adminUser);
-    saveMockSession(adminUser, true, `secure_session_${adminUser.id}`);
-  };
-
-  const loginAsStudent = () => {
-    const studentUser: User = {
-      id: 'a0000000-0000-0000-0000-000000000004',
-      name: 'Carlos Hernández Gómez',
-      email: 'alumno.prueba@upd.edu.mx',
-      kind: 'NORMAL',
-      category: 'STUDENT',
-      status: 'ACTIVE',
-      identifierCode: '2303150999',
-      departmentOrCareer: 'Ingeniería en Software',
-      createdAt: new Date().toISOString(),
-    };
-    setUser(studentUser);
-    saveMockSession(studentUser, true, `secure_session_${studentUser.id}`);
-  };
-
   const logout = () => {
     setUser(null);
     clearMockSession();
@@ -123,8 +89,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isAuthenticated: Boolean(user),
         login,
         updateCurrentUser,
-        loginAsAdmin,
-        loginAsStudent,
         logout,
       }}
     >

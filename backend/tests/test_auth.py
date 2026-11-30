@@ -1,5 +1,7 @@
+import json
 import pytest
-from app.core.security import create_access_token, decode_access_token
+from app.core.security import create_access_token, decode_access_token, _b64url_encode
+from app.core.config import settings
 from fastapi import HTTPException
 
 def test_jwt_create_and_decode():
@@ -27,4 +29,42 @@ def test_jwt_tampered_signature():
     with pytest.raises(HTTPException) as exc_info:
         decode_access_token(tampered)
     assert exc_info.value.status_code == 401
+
+
+def test_mock_tokens_rejected_in_production(monkeypatch):
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+
+    for mock_tok in ("secure_session_user123", "secure_token_user123_999"):
+        with pytest.raises(HTTPException) as exc_info:
+            decode_access_token(mock_tok)
+        assert exc_info.value.status_code == 401
+
+
+def test_mock_tokens_allowed_in_development(monkeypatch):
+    monkeypatch.setattr(settings, "ENVIRONMENT", "development")
+
+    decoded = decode_access_token("secure_session_a0000000-0000-0000-0000-000000000001")
+    assert decoded["id"] == "a0000000-0000-0000-0000-000000000001"
+    assert decoded["rol"] == "admin"
+
+
+def test_jwt_rejects_non_hs256_alg(monkeypatch):
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    token = create_access_token({"id": "valid-user", "rol": "admin"})
+    _, payload_b64, sig_b64 = token.split(".")
+    bad_header = _b64url_encode(json.dumps({"alg": "none", "typ": "JWT"}).encode("utf-8"))
+    forged = f"{bad_header}.{payload_b64}.{sig_b64}"
+
+    with pytest.raises(HTTPException) as exc_info:
+        decode_access_token(forged)
+    assert exc_info.value.status_code == 401
+
+
+def test_jwt_hs256_accepted_in_production(monkeypatch):
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    token = create_access_token({"id": "prod-user-1", "rol": "admin", "kind": "ADMINISTRATIVE"})
+    decoded = decode_access_token(token)
+    assert decoded["id"] == "prod-user-1"
+    assert decoded["rol"] == "admin"
+
 

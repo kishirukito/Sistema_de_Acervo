@@ -366,28 +366,59 @@ class VectorService:
     @classmethod
     async def get_fresh_inventory(cls, book_ids: List[str]) -> Dict[str, Dict[str, int]]:
         """Consulta en tiempo real la disponibilidad de ejemplares en Supabase."""
-        if not book_ids:
+        clean_ids = list(dict.fromkeys(str(b).strip() for b in book_ids if b))
+        if not clean_ids:
             return {}
+
         headers = {
             "apikey": settings.SUPABASE_SERVICE_ROLE_KEY,
-            "Authorization": f"Bearer {settings.SUPABASE_SERVICE_ROLE_KEY}"
+            "Authorization": f"Bearer {settings.SUPABASE_SERVICE_ROLE_KEY}",
         }
-        # In list query
-        ids_param = ",".join(book_ids)
-        url = f"{settings.SUPABASE_URL}/rest/v1/ejemplares?libro_id=in.({ids_param})&select=libro_id,estado"
-        res_map: Dict[str, Dict[str, int]] = {b_id: {"disponibles": 0, "totales": 0} for b_id in book_ids}
-        try:
-            async with httpx.AsyncClient(timeout=8.0) as client:
-                r = await client.get(url, headers=headers)
-                if r.status_code == 200:
-                    for ej in r.json():
-                        l_id = ej.get("libro_id")
-                        if l_id in res_map:
-                            res_map[l_id]["totales"] += 1
-                            if ej.get("estado") == "disponible":
-                                res_map[l_id]["disponibles"] += 1
-        except Exception as e:
-            print(f"[VectorService] Error al consultar inventario en tiempo real: {e}")
+        res_map: Dict[str, Dict[str, int]] = {
+            b_id: {"disponibles": 0, "totales": 0} for b_id in clean_ids
+        }
+        timeout = httpx.Timeout(15.0, connect=8.0)
+        chunk_size = 50
+
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            for start in range(0, len(clean_ids), chunk_size):
+                batch = clean_ids[start : start + chunk_size]
+                ids_param = ",".join(batch)
+                url = f"{settings.SUPABASE_URL}/rest/v1/ejemplares?libro_id=in.({ids_param})&select=libro_id,estado"
+
+                last_exc: Optional[Exception] = None
+                for attempt in range(2):
+                    try:
+                        r = await client.get(url, headers=headers)
+                        if r.status_code == 200:
+                            for ej in r.json():
+                                l_id = ej.get("libro_id")
+                                if l_id in res_map:
+                                    res_map[l_id]["totales"] += 1
+                                    if ej.get("estado") == "disponible":
+                                        res_map[l_id]["disponibles"] += 1
+                        else:
+                            print(
+                                f"[VectorService] Respuesta inesperada al consultar inventario "
+                                f"(HTTP {r.status_code}): {r.text[:200]}"
+                            )
+                        last_exc = None
+                        break
+                    except (httpx.TimeoutException, httpx.TransportError) as e:
+                        last_exc = e
+                        if attempt == 0:
+                            await asyncio.sleep(0.3)
+                    except Exception as e:
+                        last_exc = e
+                        break
+
+                if last_exc is not None:
+                    detail = str(last_exc) or repr(last_exc)
+                    print(
+                        f"[VectorService] Error al consultar inventario en tiempo real "
+                        f"({type(last_exc).__name__}): {detail}"
+                    )
+
         return res_map
 
     @classmethod

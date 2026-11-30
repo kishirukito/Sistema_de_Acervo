@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     # Supabase Settings
     SUPABASE_URL: str = "https://ghddarooxlbyjcasbjtx.supabase.co"
     SUPABASE_SERVICE_ROLE_KEY: str = ""
+    JWT_SECRET: Optional[str] = None
 
     # Local AI Service (Ollama / Local LLM)
     AI_PROVIDER: str = "local" # "local" o "cloud"

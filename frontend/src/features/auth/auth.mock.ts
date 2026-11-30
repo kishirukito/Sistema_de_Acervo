@@ -54,7 +54,7 @@ export const authenticateMockUser = async (credentials: LoginCredentials): Promi
  */
 export const saveMockSession = (user: User, rememberMe = false, token?: string): void => {
   try {
-    const sessionToken = token || localStorage.getItem('acervo_token') || `secure_token_${user.id}_${Date.now()}`;
+    const sessionToken = token || localStorage.getItem('acervo_token') || '';
     const sessionData = {
       user,
       token: sessionToken,
@@ -63,7 +63,11 @@ export const saveMockSession = (user: User, rememberMe = false, token?: string):
     };
     localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(sessionData));
     localStorage.setItem('acervo_current_user', JSON.stringify(user));
-    localStorage.setItem('acervo_token', sessionToken);
+    if (sessionToken) {
+      localStorage.setItem('acervo_token', sessionToken);
+    } else {
+      localStorage.removeItem('acervo_token');
+    }
   } catch (e) {
     console.error('Error saving session to localStorage:', e);
   }

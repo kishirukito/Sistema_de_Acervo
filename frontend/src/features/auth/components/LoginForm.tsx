@@ -19,7 +19,6 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccessRedirect }) => {
   const {
     register,
     handleSubmit,
-    setValue,
     formState: { errors, isSubmitting },
   } = useForm<LoginFormData>({
     resolver: zodResolver(loginSchema),
@@ -57,12 +56,6 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccessRedirect }) => {
     } catch {
       setAuthError('Ocurrió un error inesperado al procesar el inicio de sesión.');
     }
-  };
-
-  const handleQuickAccess = (email: string, pass: string) => {
-    setValue('email', email, { shouldValidate: true });
-    setValue('password', pass, { shouldValidate: true });
-    setAuthError(null);
   };
 
   return (
@@ -176,29 +169,6 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccessRedirect }) => {
           )}
         </button>
       </form>
-
-      {/* Demo Credentials Quick Fill Access */}
-      <div className="login-demo-access">
-        <span className="login-demo-title">Credenciales de prueba</span>
-        <div className="login-demo-buttons">
-          <button
-            type="button"
-            className="login-demo-btn"
-            onClick={() => handleQuickAccess('admin@upd.edu.mx', 'admin123')}
-          >
-            <span className="login-demo-role">🔑 Admin</span>
-            <span className="login-demo-email">admin@upd.edu.mx</span>
-          </button>
-          <button
-            type="button"
-            className="login-demo-btn"
-            onClick={() => handleQuickAccess('alumno.prueba@upd.edu.mx', 'admin123')}
-          >
-            <span className="login-demo-role">🎓 Alumno</span>
-            <span className="login-demo-email">alumno.prueba@upd.edu.mx</span>
-          </button>
-        </div>
-      </div>
 
       <footer className="login-footer">
         Sistema de gestión de acervo © 2026
