@@ -251,3 +251,27 @@ async def test_report_model_cache_search_and_pagination():
     assert paginated["total_pages"] == 3
     assert len(paginated["rows"]) == 25
     assert paginated["rows"][0]["folio"] == "PR-025"
+
+
+@pytest.mark.asyncio
+async def test_export_endpoints_reuse_cached_model_without_refetch():
+    import asyncio
+    invalidate_report_model_cache()
+    mock_fetch = AsyncMock(return_value=SAMPLE_SOURCES)
+    with patch(
+        "app.services.report_builder._fetch_supabase_report_sources",
+        new=mock_fetch,
+    ):
+        # 1. Vista previa inicial
+        preview_model = await build_report_model("rep-carreras", "2026-01-01", "2026-12-31", "")
+        # 2. Exportación Excel reutiliza caché
+        excel_model = await build_report_model("rep-carreras", "2026-01-01", "2026-12-31", "")
+        xlsx_bytes = await asyncio.to_thread(export_report_to_xlsx, excel_model)
+        # 3. Exportación PDF reutiliza caché
+        pdf_model = await build_report_model("rep-carreras", "2026-01-01", "2026-12-31", "")
+        pdf_bytes = await asyncio.to_thread(export_report_to_pdf, pdf_model)
+
+    assert mock_fetch.await_count == 1
+    assert len(preview_model["rows"]) == 1
+    assert len(xlsx_bytes) > 1000
+    assert pdf_bytes.startswith(b"%PDF-")

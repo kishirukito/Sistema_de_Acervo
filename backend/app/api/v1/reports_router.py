@@ -1415,7 +1415,7 @@ async def export_report_excel_endpoint(
             end_date=end_date,
             search_query=search,
         )
-        xlsx_bytes = export_report_to_xlsx(model)
+        xlsx_bytes = await asyncio.to_thread(export_report_to_xlsx, model)
         filename = f"{model['default_file_name']}.xlsx"
         return Response(
             content=xlsx_bytes,
@@ -1451,7 +1451,7 @@ async def export_report_pdf_endpoint(
             end_date=end_date,
             search_query=search,
         )
-        pdf_bytes = export_report_to_pdf(model)
+        pdf_bytes = await asyncio.to_thread(export_report_to_pdf, model)
         filename = f"{model['default_file_name']}.pdf"
         return Response(
             content=pdf_bytes,

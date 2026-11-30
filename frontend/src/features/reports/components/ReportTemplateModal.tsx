@@ -219,8 +219,6 @@ export const ReportTemplateModal: React.FC<ReportTemplateModalProps> = ({
         endDate: endDate || undefined,
         search: debouncedSearch,
       });
-      // Refrescar vista con el mismo corte tras exportación confirmada
-      await loadModel();
       if (onExportConfirmed) {
         onExportConfirmed(`Archivo exportado correctamente: ${filename}`);
       }

@@ -349,10 +349,10 @@ export async function downloadReportFile(params: {
   if (params.endDate) qs.set('end_date', params.endDate);
   if (params.search && params.search.trim()) qs.set('search', params.search.trim());
 
-  const res = await fetch(`/api/v1/reports/export/${params.format}?${qs.toString()}`, {
+  const res = await fetchWithTimeout(`/api/v1/reports/export/${params.format}?${qs.toString()}`, {
     method: 'GET',
     headers: getAuthHeaders(),
-  });
+  }, 60000);
 
   if (!res.ok) {
     let detail = `Error ${res.status} al exportar el archivo ${params.format.toUpperCase()}.`;
