@@ -41,6 +41,15 @@ npm run dev
 
 ---
 
+## 🌐 Navegadores Soportados y PC de Biblioteca
+
+- **PC de Biblioteca (Windows 7, 4 GB RAM):** Chrome `109.0.5414.120` y Firefox `115 ESR` (`build.target: ['chrome109', 'firefox115']`, sin `@vitejs/plugin-legacy`).
+- **Equipos recientes:** Chrome, Edge y Firefox actuales.
+- Consulta la configuración recomendada y la lista de verificación manual en:
+  👉 **[Guía de Compatibilidad y Checklist de Biblioteca](docs/COMPATIBILIDAD_NAVEGADORES.md)**
+
+---
+
 ## 👥 Equipo de Desarrollo
 * **Irvin Alejandro Ortiz Silvestre** — *Especialidad en Backend, BD, APIs e IA*
 * **Andres Fernando Flores Carrillo** — *Especialidad en Frontend, UI/UX e Integración*
