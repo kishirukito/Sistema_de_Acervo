@@ -220,8 +220,8 @@ export const ReturnsPage: React.FC = () => {
             return false;
           }
         } else if (filters.status === 'ACTIVE') {
-          // Pendientes activos no vencidos ni devueltos
-          if (record.status !== 'ACTIVE') {
+          // Incluye todos los préstamos en curso no devueltos (ACTIVE, DUE_SOON y OVERDUE)
+          if (record.status === 'RETURNED') {
             return false;
           }
         } else if (filters.status === 'DUE_SOON') {
