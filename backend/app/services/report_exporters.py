@@ -827,7 +827,7 @@ def _format_pdf_value(col_type: str, value: Any) -> str:
             return f"{int(value):,}"
         if col_type == "float":
             return f"{value:,.2f}"
-    return html.escape(str(value), quote=False)
+    return str(value)
 
 
 def export_report_to_pdf(model: Dict[str, Any]) -> bytes:
@@ -1033,49 +1033,67 @@ def export_report_to_pdf(model: Dict[str, Any]) -> bytes:
         total_hint = sum(float(c.get("width_hint", 16)) for c in columns) or 1.0
         col_widths = [(float(c.get("width_hint", 16)) / total_hint) * avail_width for c in columns]
 
-        tbl_data = [
-            [Paragraph(f"<b>{c['header']}</b>", hdr_cell_style) for c in columns]
-        ]
-        for row_data in rows:
-            pdf_row = []
-            for c in columns:
-                txt = _format_pdf_value(c.get("type", "text"), row_data.get(c["key"], "No disponible"))
-                p_style = cell_style
-                if "vencido" in txt.lower() or "crítico" in txt.lower() or "pendiente" in txt.lower():
-                    p_style = ParagraphStyle(
-                        "AlertCell",
-                        parent=cell_bold_style,
-                        textColor=colors.HexColor("#B91C1C"),
-                    )
-                pdf_row.append(Paragraph(txt, p_style))
-            tbl_data.append(pdf_row)
+        alert_cell_style = ParagraphStyle(
+            "AlertCell",
+            parent=cell_bold_style,
+            textColor=colors.HexColor("#B91C1C"),
+        )
+        hdr_row = [Paragraph(f"<b>{html.escape(str(c['header']), quote=False)}</b>", hdr_cell_style) for c in columns]
 
+        all_pdf_rows: List[List[Any]] = []
+        for row_data in rows:
+            pdf_row: List[Any] = []
+            for c in columns:
+                raw_txt = _format_pdf_value(c.get("type", "text"), row_data.get(c["key"], "No disponible"))
+                low_txt = raw_txt.lower()
+                is_alert = ("vencido" in low_txt) or ("crítico" in low_txt) or ("pendiente" in low_txt)
+                if is_alert:
+                    pdf_row.append(Paragraph(html.escape(raw_txt, quote=False), alert_cell_style))
+                elif len(raw_txt) > 16 or "\n" in raw_txt:
+                    pdf_row.append(Paragraph(html.escape(raw_txt, quote=False), cell_style))
+                else:
+                    pdf_row.append(raw_txt)
+            all_pdf_rows.append(pdf_row)
+
+        tot_pdf_row: Optional[List[Any]] = None
         if total_row:
             tot_pdf_row = [
                 Paragraph(
-                    f"<b>{_format_pdf_value(c.get('type', 'text'), total_row.get(c['key'], ''))}</b>",
+                    f"<b>{html.escape(_format_pdf_value(c.get('type', 'text'), total_row.get(c['key'], '')), quote=False)}</b>",
                     cell_bold_style,
                 )
                 for c in columns
             ]
-            tbl_data.append(tot_pdf_row)
 
-        detail_tbl = Table(tbl_data, colWidths=col_widths, repeatRows=1)
-        tbl_style_cmds = [
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E3A5F")),
-            ("ROWBACKGROUNDS", (0, 1), (-1, len(rows)), [colors.white, colors.HexColor("#F8FAFC")]),
-            ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#CBD5E1")),
-            ("INNERGRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#E2E8F0")),
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("TOPPADDING", (0, 0), (-1, -1), 4),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-            ("LEFTPADDING", (0, 0), (-1, -1), 4),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 4),
-        ]
-        if total_row:
-            tbl_style_cmds.append(("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#DBEAFE")))
-        detail_tbl.setStyle(TableStyle(tbl_style_cmds))
-        story.append(detail_tbl)
+        chunk_size = 250
+        num_rows = len(all_pdf_rows)
+        for start in range(0, num_rows, chunk_size):
+            chunk = all_pdf_rows[start : start + chunk_size]
+            is_last_chunk = (start + chunk_size) >= num_rows
+            tbl_data = [list(hdr_row), *chunk]
+            if is_last_chunk and tot_pdf_row is not None:
+                tbl_data.append(tot_pdf_row)
+
+            detail_tbl = Table(tbl_data, colWidths=col_widths, repeatRows=1)
+            tbl_style_cmds = [
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E3A5F")),
+                ("FONTNAME", (0, 1), (-1, -1), "Helvetica"),
+                ("FONTSIZE", (0, 1), (-1, -1), 7.2),
+                ("LEADING", (0, 1), (-1, -1), 9.2),
+                ("TEXTCOLOR", (0, 1), (-1, -1), colors.HexColor("#0F172A")),
+                ("ROWBACKGROUNDS", (0, 1), (-1, len(chunk)), [colors.white, colors.HexColor("#F8FAFC")]),
+                ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#CBD5E1")),
+                ("INNERGRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#E2E8F0")),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("TOPPADDING", (0, 0), (-1, -1), 4),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                ("LEFTPADDING", (0, 0), (-1, -1), 4),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+            ]
+            if is_last_chunk and tot_pdf_row is not None:
+                tbl_style_cmds.append(("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#DBEAFE")))
+            detail_tbl.setStyle(TableStyle(tbl_style_cmds))
+            story.append(detail_tbl)
 
     # Notas metodológicas y limitaciones al final del PDF
     story.append(Spacer(1, 12))
