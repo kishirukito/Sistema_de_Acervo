@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+import html
 from io import BytesIO
 import math
 import re
@@ -826,7 +827,7 @@ def _format_pdf_value(col_type: str, value: Any) -> str:
             return f"{int(value):,}"
         if col_type == "float":
             return f"{value:,.2f}"
-    return str(value)
+    return html.escape(str(value), quote=False)
 
 
 def export_report_to_pdf(model: Dict[str, Any]) -> bytes:
