@@ -193,7 +193,9 @@ export const LoansPage: React.FC = () => {
 
       // 2. Status Filter
       if (filters.status) {
-        if (filters.status === 'DUE_SOON') {
+        if (filters.status === 'ACTIVE') {
+          if (loan.status === 'RETURNED') return false;
+        } else if (filters.status === 'DUE_SOON') {
           if (loan.status === 'RETURNED') return false;
           const isDue =
             loan.status === 'DUE_SOON' ||
