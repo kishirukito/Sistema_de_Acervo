@@ -153,7 +153,7 @@ async def get_siabuc_statistics(
     async with httpx.AsyncClient(timeout=30.0) as client:
         # Sincronizar automáticamente préstamos vencidos en Supabase cuya fecha límite haya expirado
         try:
-            now_iso_utc = datetime.now(timezone.utc).isoformat()
+            now_iso_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             await client.patch(
                 f"{settings.SUPABASE_URL}/rest/v1/prestamos?estado=eq.activo&fecha_limite_devolucion=lte.{now_iso_utc}&fecha_devolucion_real=is.null",
                 json={"estado": "vencido"},
@@ -676,7 +676,7 @@ async def _sync_overdue_loans_if_needed(client: httpx.AsyncClient, headers: Dict
     if now_ts - _last_overdue_sync_ts < 30.0:
         return
     try:
-        now_iso_utc = datetime.now(timezone.utc).isoformat()
+        now_iso_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         await client.patch(
             f"{settings.SUPABASE_URL}/rest/v1/prestamos?estado=eq.activo&fecha_limite_devolucion=lte.{now_iso_utc}&fecha_devolucion_real=is.null",
             json={"estado": "vencido"},

@@ -161,7 +161,7 @@ async def _fetch_supabase_report_sources(
         # Sincronizar préstamos activos vencidos antes de consultar
         if report_id in (None, "rep-carreras", "rep-morosidad", "rep-acervo", "rep-convenios"):
             try:
-                now_iso = datetime.now(timezone.utc).isoformat()
+                now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
                 await client.patch(
                     f"{base}/rest/v1/prestamos?estado=eq.activo&fecha_limite_devolucion=lte.{now_iso}&fecha_devolucion_real=is.null",
                     json={"estado": "vencido"},
