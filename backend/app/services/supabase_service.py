@@ -111,6 +111,17 @@ class SupabaseService:
             self._client_loop = loop
         return self._client
 
+    async def close(self) -> None:
+        """Cierra ordenadamente el pool de conexiones HTTP al apagar el servidor."""
+        client = self._client
+        self._client = None
+        self._client_loop = None
+        if client is not None and not client.is_closed:
+            try:
+                await client.aclose()
+            except RuntimeError:
+                pass
+
     async def get_users(self) -> List[Dict[str, Any]]:
         url = (
             f"{self.base_url}/usuarios?select="

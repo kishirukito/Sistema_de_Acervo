@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.api.v1.api_router import api_router
 from app.api.v1.data_router import warmup_dashboard_cache
+from app.services.supabase_service import supabase_service
 
 
 @asynccontextmanager
@@ -15,6 +16,11 @@ async def lifespan(_app: FastAPI):
     finally:
         if not warmup_task.done():
             warmup_task.cancel()
+            try:
+                await warmup_task
+            except asyncio.CancelledError:
+                pass
+        await supabase_service.close()
 
 
 app = FastAPI(

@@ -27,6 +27,7 @@ router = APIRouter(prefix="/data", tags=["Datos Seguros de Supabase"])
 # ==============================================================================
 _data_cache: Dict[str, Dict[str, Any]] = {}
 _inflight_snapshot_task: Optional[asyncio.Task] = None
+_dashboard_cache_epoch: int = 0
 DATA_CACHE_TTL = 60.0        # segundos para tablas operativas
 LOOKUP_CACHE_TTL = 300.0     # segundos para catálogos casi estáticos
 DASHBOARD_STALE_TTL = 300.0  # ventana SWR para servir al instante y refrescar en background
@@ -48,6 +49,9 @@ def set_cached_data(key: str, data: Any, ttl: float = DATA_CACHE_TTL, stale_ttl:
 
 def invalidate_data_cache(*keys: str) -> None:
     """Invalida claves específicas del caché operativo y siempre limpia dashboard_snapshot."""
+    global _dashboard_cache_epoch, _inflight_snapshot_task
+    _dashboard_cache_epoch += 1
+    _inflight_snapshot_task = None
     _data_cache.pop("dashboard_snapshot", None)
     for key in keys:
         if key == "solicitudes":
@@ -1217,6 +1221,8 @@ def _fmt_spanish_date(iso_val: Optional[str]) -> str:
 
 async def _build_dashboard_snapshot() -> Dict[str, Any]:
     """Construye el snapshot compacto del Dashboard usando consulta ligera si el catálogo no está en caché."""
+    start_epoch = _dashboard_cache_epoch
+
     async def _get_libros_for_snapshot():
         c = get_cached_data("libros")
         if c is not None:
@@ -1486,23 +1492,29 @@ async def _build_dashboard_snapshot() -> Dict[str, Any]:
         "alerts": alerts,
         "lastSyncTime": f"hoy, {now_local.hour:02d}:{now_local.minute:02d} hrs",
     }
-    set_cached_data("dashboard_snapshot", snapshot, ttl=DATA_CACHE_TTL, stale_ttl=DASHBOARD_STALE_TTL)
+    if _dashboard_cache_epoch == start_epoch:
+        set_cached_data("dashboard_snapshot", snapshot, ttl=DATA_CACHE_TTL, stale_ttl=DASHBOARD_STALE_TTL)
     return snapshot
 
 
 async def _get_or_compute_dashboard_snapshot() -> Dict[str, Any]:
     """Singleflight: evita que múltiples peticiones simultáneas consulten Supabase en frío."""
     global _inflight_snapshot_task
-    if _inflight_snapshot_task is not None and not _inflight_snapshot_task.done():
-        return await _inflight_snapshot_task
+    epoch_at_call = _dashboard_cache_epoch
+    task = _inflight_snapshot_task
+    if task is None or task.done():
+        task = asyncio.create_task(_build_dashboard_snapshot())
+        _inflight_snapshot_task = task
 
-    task = asyncio.create_task(_build_dashboard_snapshot())
-    _inflight_snapshot_task = task
     try:
-        return await task
+        result = await asyncio.shield(task)
     finally:
-        if _inflight_snapshot_task is task:
+        if _inflight_snapshot_task is task and task.done():
             _inflight_snapshot_task = None
+
+    if _dashboard_cache_epoch != epoch_at_call:
+        return await _get_or_compute_dashboard_snapshot()
+    return result
 
 
 async def warmup_dashboard_cache() -> None:
