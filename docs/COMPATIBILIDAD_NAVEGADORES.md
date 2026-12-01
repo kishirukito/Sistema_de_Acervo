@@ -22,48 +22,66 @@ build: {
 
 ### Por qué **no** se usa `@vitejs/plugin-legacy` actualmente
 - Chrome 109 y Firefox 115 ESR soportan de forma nativa ES Modules (`<script type="module">`), `import()`, `import.meta.url`, `async/await`, `fetch`, `AbortController`, optional chaining (`?.`) y nullish coalescing (`??`).
-- El análisis estático de `frontend/src/` y del bundle compilado (`frontend/dist/assets/*.js`) confirmó **0 ocurrencias** de APIs posteriores a esas versiones (`AbortSignal.any`, `Object.hasOwn` no requerido fuera de soporte, `Object.groupBy`, `Promise.withResolvers`, `.toSorted()`, `.toReversed()`, `.toSpliced()`, `color-mix()`, `:has()`, o `top-level await`).
+- El análisis estático de `frontend/src/` y del bundle de producción (`frontend/dist/`) confirmó:
+  - **0 ocurrencias** de `AbortSignal.any`, `AbortSignal.timeout`, `structuredClone`, `crypto.randomUUID`, `Object.hasOwn`, `Array.prototype.at`, `.toSorted()`, `.toReversed()`, `.toSpliced()`, `Object.groupBy`, `Promise.withResolvers`, `top-level await`, `color-mix()` o `:has()`.
+  - **0 referencias** a `localhost`, `127.0.0.1`, `fonts.googleapis.com` o `fonts.gstatic.com` en `dist/`.
+  - **8 fuentes locales** en `dist/fonts/*.woff2` (`inter-latin` y `poppins-latin` en pesos 400, 500, 600 y 700).
+  - **`xlsx` separado** en su propio chunk (`dist/assets/xlsx-*.js`), ausente del bundle inicial (`dist/assets/index-*.js`).
 - Evitar `plugin-legacy` mantiene el bundle ligero para conexiones lentas y equipos con 4 GB de RAM.
-- **Criterio de cambio:** solo se evaluará `@vitejs/plugin-legacy` si la prueba presencial en Windows 7 demuestra un fallo de sintaxis ESM o de carga de módulos que no pueda resolverse con un polyfill puntual.
 
 ---
 
-## 3. Configuración Recomendada para la PC de la Biblioteca (Windows 7)
+## 3. Cómo Abrir y Revisar el Sistema en la PC de la Biblioteca
 
-1. **Navegador:** usar **Chrome 109.0.5414.120** o **Firefox 115 ESR** (evitar Internet Explorer o versiones antiguas de Chrome < 109 / Firefox < 115).
-2. **Memoria (4 GB RAM):** cerrar pestañas pesadas innecesarias; la aplicación descarga únicamente el chunk de la ruta activa mediante `React.lazy()` y solo descarga la librería `xlsx` (~424 kB, ~141 kB gzip) cuando se abre carga masiva o descarga de plantilla.
-3. **Tipografías sin internet rápido:** las fuentes se sirven localmente desde `/fonts/*.woff2` sin peticiones a Google Fonts CDN.
-4. **Resolución mínima probada objetivo:** `1366x768` (pantallas estándar de biblioteca) y superiores (`1920x1080`).
-
----
-
-## 4. Lista de Verificación Manual — PC de la Biblioteca (Windows 7)
-
-Ejecutar en **Chrome 109.0.5414.120** y en **Firefox 115 ESR**:
-
-- [ ] **Primera carga y fuentes locales:** abrir la app con DevTools (`F12` → Network) y verificar que las fuentes cargan desde `/fonts/*.woff2` con estado `200` y **0 peticiones** a `fonts.googleapis.com` o `fonts.gstatic.com`.
-- [ ] **Consola limpia:** revisar tab Console en DevTools; confirmar **0 errores** de sintaxis, módulos ESM, promesas no capturadas ni recursos `404`.
-- [ ] **Chunks bajo demanda:** verificar en Network que al navegar entre rutas se descargan únicamente los chunks `.js`/`.css` correspondientes.
-- [ ] **Flujo completo de pantallas:**
-  - [ ] Login e inicio de sesión
-  - [ ] Dashboard (KPIs, gráficas, actividad reciente, alertas)
-  - [ ] Catálogo (búsqueda, paginación, detalle)
-  - [ ] Préstamos y Devoluciones
-  - [ ] Solicitudes de alumnos
-  - [ ] Usuarios
-- [ ] **Carga masiva de Excel (`xlsx` bajo demanda):** abrir modal de carga masiva de libros/usuarios, verificar en Network que `xlsx-*.js` se descarga en ese momento, descargar plantilla Excel y validar un archivo de prueba.
-- [ ] **Diseño responsive:** verificar en `1366x768` y en una resolución mayor (`1920x1080`) que no haya desbordamientos ni traslapes.
-- [ ] **Medición de tiempos:**
-  - Tiempo de primera carga (Login): `_____ s`
-  - Tiempo de carga del Dashboard: `_____ s`
-  - Observaciones visuales / consola: `_______________________`
+1. **Abrir el sistema:** ingresar desde **Chrome `109.0.5414.120`** o **Firefox `115 ESR`** a la URL institucional del servidor de la biblioteca (por HTTP/HTTPS servido por Nginx, **no** puertos de desarrollo).
+2. **Abrir herramientas de diagnóstico (`F12`):**
+   - Pestaña **Console**: confirmar que no existan errores en rojo (`SyntaxError`, `TypeError`, errores de módulos ESM, promesas no capturadas ni recursos `404`).
+   - Pestaña **Network** (marcar *Disable cache* solo durante la prueba):
+     - Filtrar por `Font` → confirmar que los archivos cargan desde `/fonts/*.woff2` con estado `200` y **0 peticiones** a `fonts.googleapis.com` o `fonts.gstatic.com`.
+     - Filtrar por `JS` → confirmar que al navegar entre rutas se descargan los chunks correspondientes bajo demanda, y que `xlsx-*.js` **solo** se descarga al abrir carga masiva o descargar una plantilla.
 
 ---
 
-## 5. Lista de Verificación — PC Reciente (Navegadores Actuales)
+## 4. Lista de Verificación de Solo Lectura (Sin Crear ni Modificar Datos)
 
-Repetir el recorrido principal (Login → Dashboard → Catálogo → Préstamos → Devoluciones → Solicitudes → Usuarios → Carga masiva Excel) para confirmar ausencia de regresiones por `target: ['chrome109', 'firefox115']`:
+> **Regla estricta:** todas las comprobaciones siguientes deben realizarse en modo **solo lectura** con datos reales existentes. **No** crear usuarios, libros, ejemplares, préstamos ni solicitudes de prueba, ni importar archivos Excel sobre la base real.
 
-- [ ] Google Chrome (actual) — Consola limpia / Sin regresiones
-- [ ] Microsoft Edge (actual) — Consola limpia / Sin regresiones
-- [ ] Mozilla Firefox (actual) — Consola limpia / Sin regresiones
+Ejecutar en **Chrome 109.0.5414.120** y en **Firefox 115 ESR** (en `1366x768` y en una resolución mayor si está disponible):
+
+- [ ] **Login con cuenta existente:** iniciar sesión con una cuenta administrativa o lectora real sin errores en Console.
+- [ ] **Dashboard:** confirmar que carga KPIs, gráficas, actividad reciente y alertas con datos reales. Registrar tiempo de primera carga y tiempo de Dashboard.
+- [ ] **Catálogo:** navegar, buscar y abrir la vista de detalle de un libro existente (sin crear/editar/eliminar).
+- [ ] **Préstamos y Devoluciones:** abrir las listas y verificar que cargan préstamos vigentes/históricos (sin registrar préstamo ni devolución real). Entrar a "Nuevo préstamo" solo para comprobar que cargan usuarios, modalidades y libros.
+- [ ] **Solicitudes:** abrir la bandeja de solicitudes y confirmar que carga sin errores (sin aprobar/rechazar/crear).
+- [ ] **Usuarios:** abrir la tabla y filtrar/buscar usuarios existentes (sin altas/bajas/ediciones).
+- [ ] **Descarga de plantilla Excel (`xlsx` bajo demanda):** abrir el modal de carga masiva, confirmar en Network que se descarga `xlsx-*.js`, y **solo descargar la plantilla** (no subir ni importar archivo).
+- [ ] **Carga de fuentes locales:** confirmar en Network que `/fonts/inter-latin-*.woff2` y `/fonts/poppins-latin-*.woff2` cargan con `200` y no hay llamadas externas a Google Fonts.
+- [ ] **Revisión visual:** confirmar en `1366x768` que no haya desbordamientos, textos cortados ni saltos de layout.
+
+### Registro de PC reciente (sin regresiones)
+- [ ] Google Chrome (actual) — Recorrido de solo lectura sin regresiones
+- [ ] Microsoft Edge (actual) — Recorrido de solo lectura sin regresiones
+- [ ] Mozilla Firefox (actual) — Recorrido de solo lectura sin regresiones
+
+---
+
+## 5. Qué Hacer si Chrome 109 Falla
+
+1. **Capturar el error exacto:** abrir `F12` → **Console**, tomar captura o copiar el mensaje completo y el archivo/línea del chunk donde ocurrió.
+2. **Probar en Firefox 115 ESR:** abrir la misma URL y repetir el paso para confirmar si el fallo es específico de Chrome 109 o general.
+3. **Evaluar corrección mínima:**
+   - Si falla por una **API web puntual**, añadir únicamente el polyfill mínimo necesario.
+   - Solo si el navegador no puede cargar ESM (`<script type="module">` / `import.meta`) se evaluará `@vitejs/plugin-legacy` en un lote separado con autorización explícita.
+
+---
+
+## 6. Cómo Revertir si Algo Falla
+
+En el repositorio, cada lote de optimización tiene un commit independiente y reversible sin perder trabajo previo:
+
+```bash
+# Revertir únicamente el último commit sin reescribir historial
+git revert <hash-del-commit> --no-edit
+```
+
+En el servidor, tras revertir en la rama aprobada, volver a compilar el frontend (`npm run build`) y recargar Nginx sin alterar la base de datos.
