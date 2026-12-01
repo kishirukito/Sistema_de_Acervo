@@ -2,11 +2,13 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
+import asyncio
 import copy
 import time
 import httpx
 
 from app.core.config import settings
+from app.services.supabase_service import supabase_service
 
 # Caché en memoria de fuentes y modelos de reporte (TTL 90s)
 _REPORT_CACHE_TTL_SECONDS = 90.0
@@ -154,7 +156,8 @@ async def _fetch_supabase_report_sources(
     }
     base = settings.SUPABASE_URL.rstrip("/")
 
-    async with httpx.AsyncClient(timeout=30.0) as client:
+    client = await supabase_service._get_client()
+    if client is not None:
         # Sincronizar préstamos activos vencidos antes de consultar
         if report_id in (None, "rep-carreras", "rep-morosidad", "rep-acervo", "rep-convenios"):
             try:
@@ -168,25 +171,64 @@ async def _fetch_supabase_report_sources(
                 pass
 
         async def get_with_fallback(primary_url: str, fallback_url: str) -> List[Dict[str, Any]]:
-            """Consulta todas las filas paginando en lotes de 1000 (límite de PostgREST)."""
+            """Consulta todas las filas paginando en lotes de 1000 en paralelo usando Content-Range."""
             batch_size = 1000
-            offset = 0
             active_url = primary_url
-            all_rows: List[Dict[str, Any]] = []
+            count_headers = {**headers, "Prefer": "count=exact"}
 
-            while True:
+            sep = "&" if "?" in active_url else "?"
+            first_resp = await client.get(
+                f"{active_url}{sep}limit={batch_size}&offset=0",
+                headers=count_headers,
+            )
+            if first_resp.status_code in (400, 404) and active_url != fallback_url:
+                active_url = fallback_url
                 sep = "&" if "?" in active_url else "?"
+                first_resp = await client.get(
+                    f"{active_url}{sep}limit={batch_size}&offset=0",
+                    headers=count_headers,
+                )
+            if not first_resp.is_success:
+                return []
+
+            first_batch = first_resp.json()
+            if not isinstance(first_batch, list) or not first_batch:
+                return []
+            if len(first_batch) < batch_size:
+                return first_batch
+
+            all_rows: List[Dict[str, Any]] = list(first_batch)
+            content_range = first_resp.headers.get("content-range") or first_resp.headers.get("Content-Range") or ""
+            total_count: Optional[int] = None
+            if "/" in content_range:
+                total_part = content_range.rsplit("/", 1)[-1].strip()
+                if total_part.isdigit():
+                    total_count = int(total_part)
+
+            if total_count is not None and total_count > batch_size:
+                offsets = list(range(batch_size, total_count, batch_size))
+                responses = await asyncio.gather(
+                    *[
+                        client.get(
+                            f"{active_url}{sep}limit={batch_size}&offset={off}",
+                            headers=headers,
+                        )
+                        for off in offsets
+                    ]
+                )
+                for resp in responses:
+                    if resp.is_success:
+                        batch = resp.json()
+                        if isinstance(batch, list):
+                            all_rows.extend(batch)
+                return all_rows
+
+            offset = batch_size
+            while True:
                 resp = await client.get(
                     f"{active_url}{sep}limit={batch_size}&offset={offset}",
                     headers=headers,
                 )
-                if offset == 0 and resp.status_code in (400, 404) and active_url != fallback_url:
-                    active_url = fallback_url
-                    sep = "&" if "?" in active_url else "?"
-                    resp = await client.get(
-                        f"{active_url}{sep}limit={batch_size}&offset={offset}",
-                        headers=headers,
-                    )
                 if not resp.is_success:
                     break
                 batch = resp.json()
@@ -198,8 +240,6 @@ async def _fetch_supabase_report_sources(
                 offset += batch_size
 
             return all_rows
-
-        import asyncio
 
         prestamos_primary = _append_postgrest_date_range(
             f"{base}/rest/v1/prestamos?select="
@@ -333,6 +373,13 @@ async def _fetch_supabase_report_sources(
             return sources
 
         if report_id == "rep-acervo":
+            libros_acervo_primary = (
+                f"{base}/rest/v1/libros?select="
+                "id,titulo,edicion,clasificacion_dewey,"
+                "libro_autores(orden,autores(nombre)),"
+                "ejemplares(estado)"
+                "&order=titulo.asc,id.asc"
+            )
             p_acervo_url = _append_postgrest_date_range(
                 f"{base}/rest/v1/prestamos?select="
                 "id,ejemplar_id,fecha_prestamo,fecha_limite_devolucion,fecha_devolucion_real,estado,"
@@ -343,7 +390,7 @@ async def _fetch_supabase_report_sources(
                 end_date,
             )
             libros_rows, prestamos_rows, sols_rows = await asyncio.gather(
-                get_with_fallback(libros_primary, libros_fallback),
+                get_with_fallback(libros_acervo_primary, libros_fallback),
                 get_with_fallback(p_acervo_url, prestamos_fallback),
                 get_with_fallback(solicitudes_primary, solicitudes_fallback),
             )

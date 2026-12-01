@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import {
   X,
   FileSpreadsheet,
@@ -91,18 +92,47 @@ export const ReportTemplateModal: React.FC<ReportTemplateModalProps> = ({
     }
   }, [isOpen, initialStartDate, initialEndDate]);
 
-  const [reportModel, setReportModel] = useState<ReportModel | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [exportErrorMsg, setExportErrorMsg] = useState<string | null>(null);
   const [exportingFormat, setExportingFormat] = useState<'excel' | 'pdf' | null>(null);
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(25);
-  const abortControllerRef = useRef<AbortController | null>(null);
-  const requestSeqRef = useRef<number>(0);
 
   useEffect(() => {
     setCurrentPage(1);
   }, [selectedReportId, startDate, endDate, debouncedSearch, pageSize]);
+
+  const {
+    data: reportModel = null,
+    isLoading: isQueryLoading,
+    error: queryError,
+    refetch: refetchReportModel,
+  } = useQuery<ReportModel>({
+    queryKey: ['report-template-model', selectedReportId, startDate, endDate, debouncedSearch, currentPage, pageSize],
+    queryFn: ({ signal }) =>
+      fetchReportModel({
+        reportId: selectedReportId,
+        startDate: startDate || undefined,
+        endDate: endDate || undefined,
+        search: debouncedSearch,
+        page: currentPage,
+        pageSize,
+        signal,
+      }),
+    enabled: isOpen,
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
+    retry: 1,
+    refetchOnWindowFocus: false,
+  });
+
+  const isLoading = isQueryLoading && !reportModel;
+  const errorMsg =
+    exportErrorMsg ||
+    (queryError instanceof Error
+      ? queryError.message
+      : queryError
+      ? 'No se pudo cargar el reporte desde el servidor.'
+      : null);
 
   const totalRows = reportModel?.total_rows ?? reportModel?.rows.length ?? 0;
   const totalPages = reportModel?.total_pages ?? Math.max(1, Math.ceil(totalRows / pageSize));
@@ -128,52 +158,6 @@ export const ReportTemplateModal: React.FC<ReportTemplateModalProps> = ({
     }, 300);
     return () => clearTimeout(timer);
   }, [searchQuery]);
-
-  const loadModel = useCallback(async () => {
-    if (!isOpen) return;
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-    }
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-    const reqId = ++requestSeqRef.current;
-
-    setIsLoading(true);
-    setErrorMsg(null);
-    try {
-      const model = await fetchReportModel({
-        reportId: selectedReportId,
-        startDate: startDate || undefined,
-        endDate: endDate || undefined,
-        search: debouncedSearch,
-        page: currentPage,
-        pageSize,
-        signal: controller.signal,
-      });
-      if (reqId !== requestSeqRef.current) return;
-      setReportModel(model);
-    } catch (err: any) {
-      if (err?.name === 'AbortError' || controller.signal.aborted) {
-        return;
-      }
-      if (reqId !== requestSeqRef.current) return;
-      setErrorMsg(err?.message || 'No se pudo cargar el reporte desde el servidor.');
-      setReportModel(null);
-    } finally {
-      if (reqId === requestSeqRef.current) {
-        setIsLoading(false);
-      }
-    }
-  }, [isOpen, selectedReportId, startDate, endDate, debouncedSearch, currentPage, pageSize]);
-
-  useEffect(() => {
-    loadModel();
-    return () => {
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort();
-      }
-    };
-  }, [loadModel]);
 
   const handleApplyPreset = (preset: 'all' | 'month' | 'quarter' | 'semester' | 'year' | 'c1' | 'c2_ago' | 'c3_sep') => {
     setActivePreset(preset);
@@ -210,7 +194,7 @@ export const ReportTemplateModal: React.FC<ReportTemplateModalProps> = ({
 
   const handleExport = async (format: 'excel' | 'pdf') => {
     setExportingFormat(format);
-    setErrorMsg(null);
+    setExportErrorMsg(null);
     try {
       const filename = await downloadReportFile({
         format,
@@ -223,7 +207,7 @@ export const ReportTemplateModal: React.FC<ReportTemplateModalProps> = ({
         onExportConfirmed(`Archivo exportado correctamente: ${filename}`);
       }
     } catch (err: any) {
-      setErrorMsg(err?.message || `Error al exportar el archivo ${format.toUpperCase()}.`);
+      setExportErrorMsg(err?.message || `Error al exportar el archivo ${format.toUpperCase()}.`);
     } finally {
       setExportingFormat(null);
     }
@@ -434,7 +418,7 @@ export const ReportTemplateModal: React.FC<ReportTemplateModalProps> = ({
               <span>{errorMsg}</span>
               <button
                 type="button"
-                onClick={loadModel}
+                onClick={() => { setExportErrorMsg(null); refetchReportModel(); }}
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
