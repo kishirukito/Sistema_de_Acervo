@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useQuery, keepPreviousData } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import {
   X,
   FileSpreadsheet,
@@ -104,6 +104,7 @@ export const ReportTemplateModal: React.FC<ReportTemplateModalProps> = ({
   const {
     data: reportModel = null,
     isLoading: isQueryLoading,
+    isFetching,
     error: queryError,
     refetch: refetchReportModel,
   } = useQuery<ReportModel>({
@@ -120,12 +121,13 @@ export const ReportTemplateModal: React.FC<ReportTemplateModalProps> = ({
       }),
     enabled: isOpen,
     staleTime: 60_000,
-    placeholderData: keepPreviousData,
+    placeholderData: (previousData) =>
+      previousData?.id === selectedReportId ? previousData : undefined,
     retry: 1,
     refetchOnWindowFocus: false,
   });
 
-  const isLoading = isQueryLoading && !reportModel;
+  const isLoading = isQueryLoading || (isFetching && reportModel?.id !== selectedReportId);
   const errorMsg =
     exportErrorMsg ||
     (queryError instanceof Error
@@ -444,6 +446,26 @@ export const ReportTemplateModal: React.FC<ReportTemplateModalProps> = ({
             </div>
           ) : reportModel ? (
             <>
+              {isFetching && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    marginBottom: '0.75rem',
+                    padding: '0.45rem 0.75rem',
+                    backgroundColor: '#EFF6FF',
+                    border: '1px solid #BFDBFE',
+                    borderRadius: '8px',
+                    color: '#1E40AF',
+                    fontSize: '0.82rem',
+                    fontWeight: 500,
+                  }}
+                >
+                  <LoadingSpinner size="sm" />
+                  <span>Actualizando datos del reporte...</span>
+                </div>
+              )}
               {/* BANNER DE KPIS */}
               <section className="report-kpi-gold-ribbon" aria-label="Indicadores generales del informe">
                 {reportModel.kpis.map((kpi, idx) => (
