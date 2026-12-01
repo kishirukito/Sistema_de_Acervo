@@ -149,21 +149,34 @@ export async function fetchMaterialTypes(): Promise<MaterialTypeOption[]> {
  * Fetches all resources from backend proxy or Supabase `libros` with joined relations.
  * Falls back to mock data if the query fails.
  */
-export async function fetchCatalogResources(): Promise<Resource[]> {
+export interface FetchOptions {
+  throwOnError?: boolean;
+  signal?: AbortSignal;
+}
+
+export async function fetchCatalogResources(options?: FetchOptions): Promise<Resource[]> {
+  let lastError: unknown = null;
   try {
     // 1. Try Python backend proxy first
     const token = localStorage.getItem('acervo_token');
     const headers: Record<string, string> = {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     };
-    const res = await fetchWithTimeout('/api/v1/data/libros', { headers });
+    const res = await fetchWithTimeout('/api/v1/data/libros', {
+      headers,
+      signal: options?.signal,
+    });
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data) && data.length > 0) {
         return data.map(mapLibroToResource);
       }
+    } else {
+      lastError = new Error(`Error HTTP ${res.status} al cargar catálogo`);
     }
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.name === 'AbortError') throw err;
+    lastError = err;
     console.warn('[CatalogService] Backend proxy fetch failed, falling back to Supabase:', err);
   }
 
@@ -196,6 +209,9 @@ export async function fetchCatalogResources(): Promise<Resource[]> {
       if (error) {
         if (allRows.length > 0) break;
         console.warn('[CatalogService] Supabase error, falling back to mocks:', error.message);
+        if (options?.throwOnError) {
+          throw new Error(error.message || 'No se pudo cargar el catálogo');
+        }
         return [...MOCK_RESOURCES];
       }
 
@@ -211,6 +227,9 @@ export async function fetchCatalogResources(): Promise<Resource[]> {
     }
 
     if (allRows.length === 0) {
+      if (options?.throwOnError && lastError) {
+        throw lastError instanceof Error ? lastError : new Error('No se pudo cargar el catálogo');
+      }
       console.info('[CatalogService] No records in Supabase, using mocks');
       return [...MOCK_RESOURCES];
     }
@@ -218,6 +237,9 @@ export async function fetchCatalogResources(): Promise<Resource[]> {
     return allRows.map(mapLibroToResource);
   } catch (err) {
     console.warn('[CatalogService] Network error, falling back to mocks:', err);
+    if (options?.throwOnError) {
+      throw err instanceof Error ? err : new Error('Error de red al cargar el catálogo');
+    }
     return [...MOCK_RESOURCES];
   }
 }

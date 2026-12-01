@@ -119,21 +119,32 @@ function mapUsuarioToManagedUser(row: any, index: number): ManagedUser {
 /**
  * Fetches all users using the Python backend proxy or Supabase directly.
  */
-export async function fetchManagedUsers(): Promise<ManagedUser[]> {
+export async function fetchManagedUsers(options?: {
+  throwOnError?: boolean;
+  signal?: AbortSignal;
+}): Promise<ManagedUser[]> {
+  let lastError: unknown = null;
   try {
     // 1. Try Python backend proxy first (which uses service key)
     const token = localStorage.getItem('acervo_token');
     const headers: Record<string, string> = {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     };
-    const res = await fetchWithTimeout('/api/v1/data/usuarios', { headers });
+    const res = await fetchWithTimeout('/api/v1/data/usuarios', {
+      headers,
+      signal: options?.signal,
+    });
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data) && data.length > 0) {
         return data.map((row, i) => mapUsuarioToManagedUser(row, i));
       }
+    } else {
+      lastError = new Error(`Error HTTP ${res.status} al cargar usuarios`);
     }
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.name === 'AbortError') throw err;
+    lastError = err;
     console.warn('[UsersService] Backend proxy fetch failed, falling back to direct Supabase:', err);
   }
 
@@ -144,9 +155,20 @@ export async function fetchManagedUsers(): Promise<ManagedUser[]> {
       .select('id, rol, email, nombre_completo, matricula_o_nomina, carrera_o_dependencia, vigencia_hasta, estado, created_at, prestamos ( id, estado )')
       .order('nombre_completo', { ascending: true });
 
-    if (error || !data) return [];
+    if (error || !data) {
+      if (options?.throwOnError) {
+        throw new Error(error?.message || 'No se pudieron cargar los usuarios');
+      }
+      return [];
+    }
+    if (data.length === 0 && options?.throwOnError && lastError) {
+      throw lastError instanceof Error ? lastError : new Error('No se pudieron cargar los usuarios');
+    }
     return data.map((row, i) => mapUsuarioToManagedUser(row, i));
-  } catch {
+  } catch (err) {
+    if (options?.throwOnError) {
+      throw err instanceof Error ? err : new Error('Error de red al cargar usuarios');
+    }
     return [];
   }
 }

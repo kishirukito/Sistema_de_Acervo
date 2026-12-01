@@ -1,5 +1,5 @@
 import React, { useState, useRef, useMemo, useEffect } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -47,21 +47,78 @@ import './AdminNewLoanPage.css';
 export const AdminNewLoanPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
+  const queryClient = useQueryClient();
   const userSearchRef = useRef<HTMLInputElement>(null);
   const dateInputRef = useRef<HTMLInputElement>(null);
 
+  const RETRY_DELAY = (attempt: number) => Math.min(1000 * 2 ** attempt, 4000);
+
   // ── React Query: catálogo de recursos (clave compartida con CatalogPage) ─
-  const { data: resources = [] } = useQuery<Resource[]>({
+  const {
+    data: resources = [],
+    isLoading: isLoadingResources,
+    isError: isErrorResources,
+    isFetching: isFetchingResources,
+    refetch: refetchResources,
+  } = useQuery<Resource[]>({
     queryKey: ['admin-catalog'],
-    queryFn: fetchCatalogResources,
-    staleTime: 1000 * 60 * 2, // 2 min
+    queryFn: ({ signal }) => fetchCatalogResources({ throwOnError: true, signal }),
+    staleTime: 1000 * 60 * 2,
+    retry: 2,
+    retryDelay: RETRY_DELAY,
+    refetchOnReconnect: true,
+    refetchOnWindowFocus: false,
   });
 
-  // Loaded database data
-  const [users, setUsers] = useState<ManagedUser[]>([]);
-  const [loanTypes, setLoanTypes] = useState<LoanType[]>([]);
-  const [instituciones, setInstituciones] = useState<InstitucionConvenio[]>([]);
-  const [isLoadingData, setIsLoadingData] = useState(true);
+  // ── React Query: usuarios (clave compartida con UsersPage) ───────────────
+  const {
+    data: users = [],
+    isLoading: isLoadingUsers,
+    isError: isErrorUsers,
+    isFetching: isFetchingUsers,
+    refetch: refetchUsers,
+  } = useQuery<ManagedUser[]>({
+    queryKey: ['admin-users'],
+    queryFn: ({ signal }) => fetchManagedUsers({ throwOnError: true, signal }),
+    staleTime: 1000 * 60 * 2,
+    retry: 2,
+    retryDelay: RETRY_DELAY,
+    refetchOnReconnect: true,
+    refetchOnWindowFocus: false,
+  });
+
+  // ── React Query: modalidades de préstamo e instituciones ─────────────────
+  const {
+    data: loanTypes = [],
+    isLoading: isLoadingTypes,
+    isError: isErrorTypes,
+    refetch: refetchTypes,
+  } = useQuery<LoanType[]>({
+    queryKey: ['loan-types'],
+    queryFn: ({ signal }) => fetchLoanTypes({ throwOnError: true, signal }),
+    staleTime: 1000 * 60 * 5,
+    retry: 2,
+    retryDelay: RETRY_DELAY,
+    refetchOnReconnect: true,
+    refetchOnWindowFocus: false,
+  });
+
+  const {
+    data: instituciones = [],
+  } = useQuery<InstitucionConvenio[]>({
+    queryKey: ['instituciones'],
+    queryFn: ({ signal }) => fetchInstituciones({ throwOnError: true, signal }),
+    staleTime: 1000 * 60 * 5,
+    retry: 2,
+    retryDelay: RETRY_DELAY,
+    refetchOnReconnect: true,
+    refetchOnWindowFocus: false,
+  });
+
+  // Límite de renderizado en DOM para evitar congelamiento con 2,400+ libros
+  const PAGE_WINDOW = 40;
+  const [visibleUsersLimit, setVisibleUsersLimit] = useState(PAGE_WINDOW);
+  const [visibleResourcesLimit, setVisibleResourcesLimit] = useState(PAGE_WINDOW);
 
   // Form selections and state
   const [selectedLoanType, setSelectedLoanType] = useState<LoanType | null>(null);
@@ -98,44 +155,19 @@ export const AdminNewLoanPage: React.FC = () => {
 
   const isInterbibliotecario = selectedLoanType?.clave === 'interbibliotecario' || selectedLoanType?.requiere_convenio;
 
+  // Inicializar modalidad y fecha sugerida al cargar tipos de préstamo
   useEffect(() => {
-    let isMounted = true;
-    async function loadData() {
-      setIsLoadingData(true);
-      try {
-        const [usersData, typesData, instData] = await Promise.all([
-          fetchManagedUsers(),
-          fetchLoanTypes(),
-          fetchInstituciones(),
-        ]);
-        if (isMounted) {
-          setUsers(usersData);
-          setLoanTypes(typesData);
-          setInstituciones(instData);
+    if (!selectedLoanType && loanTypes.length > 0) {
+      const defaultType = loanTypes.find((t: LoanType) => t.clave === 'domicilio') || loanTypes[0];
+      setSelectedLoanType(defaultType);
 
-          if (typesData.length > 0) {
-            const defaultType = typesData.find((t: LoanType) => t.clave === 'domicilio') || typesData[0];
-            setSelectedLoanType(defaultType);
-
-            // Calcular fecha sugerida según dias_plazo_default
-            const today = new Date();
-            const due = new Date(today.getTime() + (defaultType.dias_plazo_default || 3) * 86400000);
-            setDueDate(due.toISOString().split('T')[0]);
-          }
-        }
-      } catch (err) {
-        console.error('Error fetching loan form data:', err);
-      } finally {
-        if (isMounted) {
-          setIsLoadingData(false);
-        }
+      if (!dueDate) {
+        const today = new Date();
+        const due = new Date(today.getTime() + (defaultType.dias_plazo_default || 3) * 86400000);
+        setDueDate(due.toISOString().split('T')[0]);
       }
     }
-    loadData();
-    return () => {
-      isMounted = false;
-    };
-  }, []);
+  }, [loanTypes, selectedLoanType, dueDate]);
 
   // Pre-seleccionar recurso recibido desde Ficha Bibliográfica / búsqueda
   useEffect(() => {
@@ -303,7 +335,7 @@ export const AdminNewLoanPage: React.FC = () => {
         responsable_email: newInstEmail.trim() || undefined,
         responsable_telefono: newInstTelefono.trim() || undefined,
       });
-      setInstituciones((prev) => [...prev, created]);
+      queryClient.setQueryData<InstitucionConvenio[]>(['instituciones'], (prev = []) => [...prev, created]);
       setSelectedInstitucionId(created.id);
       if (newInstTitular.trim() && !responsableExternoNombre.trim()) {
         setResponsableExternoNombre(newInstTitular.trim());
@@ -491,6 +523,18 @@ export const AdminNewLoanPage: React.FC = () => {
             />
             <CardBody>
               <div className="new-loan-card-section">
+                {isLoadingTypes && loanTypes.length === 0 ? (
+                  <div className="register-loan-no-results">
+                    Cargando modalidades de préstamo...
+                  </div>
+                ) : isErrorTypes && loanTypes.length === 0 ? (
+                  <div className="register-loan-no-results" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem' }}>
+                    <span>No se pudieron cargar las modalidades de préstamo.</span>
+                    <Button type="button" size="sm" variant="outline" leftIcon={<RefreshCw size={13} />} onClick={() => refetchTypes()}>
+                      Reintentar
+                    </Button>
+                  </div>
+                ) : (
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem' }}>
                   {loanTypes.map((lt) => {
                     const isSelected = selectedLoanType?.id === lt.id;
@@ -523,6 +567,7 @@ export const AdminNewLoanPage: React.FC = () => {
                     );
                   })}
                 </div>
+                )}
               </div>
             </CardBody>
           </Card>
@@ -660,16 +705,31 @@ export const AdminNewLoanPage: React.FC = () => {
                       aria-label="Resultados de usuarios"
                       style={{ maxHeight: 240 }}
                     >
-                      {isLoadingData ? (
+                      {isLoadingUsers && users.length === 0 ? (
                         <div className="register-loan-no-results">
                           Cargando usuarios de la base de datos...
+                        </div>
+                      ) : isErrorUsers && users.length === 0 ? (
+                        <div className="register-loan-no-results" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5rem' }}>
+                          <span>No se pudieron cargar los usuarios por un problema de conexión.</span>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            leftIcon={<RefreshCw size={13} />}
+                            onClick={() => refetchUsers()}
+                            disabled={isFetchingUsers}
+                          >
+                            {isFetchingUsers ? 'Reintentando...' : 'Reintentar carga'}
+                          </Button>
                         </div>
                       ) : filteredUsers.length === 0 ? (
                         <div className="register-loan-no-results">
                           No se encontraron usuarios con "{userQuery}".
                         </div>
                       ) : (
-                        filteredUsers.map((u) => {
+                        <>
+                        {filteredUsers.slice(0, visibleUsersLimit).map((u) => {
                           const isAdm = u.kind === 'ADMINISTRATIVE';
                           const isInactive = u.status === 'INACTIVE';
                           const isSuspended = u.status === 'SUSPENDED';
@@ -736,7 +796,16 @@ export const AdminNewLoanPage: React.FC = () => {
                               </Button>
                             </div>
                           );
-                        })
+                        })}
+                        {filteredUsers.length > visibleUsersLimit && (
+                          <div style={{ padding: '0.5rem 0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.78rem', color: '#64748B', borderTop: '1px solid #E2E8F0' }}>
+                            <span>Mostrando {visibleUsersLimit} de {filteredUsers.length} usuarios</span>
+                            <Button type="button" size="sm" variant="outline" onClick={() => setVisibleUsersLimit((prev) => prev + PAGE_WINDOW)}>
+                              Mostrar más
+                            </Button>
+                          </div>
+                        )}
+                        </>
                       )}
                     </div>
                   </div>
@@ -832,16 +901,31 @@ export const AdminNewLoanPage: React.FC = () => {
                       aria-label="Resultados de libros y recursos"
                       style={{ maxHeight: 240 }}
                     >
-                      {isLoadingData ? (
+                      {isLoadingResources && resources.length === 0 ? (
                         <div className="register-loan-no-results">
                           Cargando catálogo de la base de datos...
+                        </div>
+                      ) : isErrorResources && resources.length === 0 ? (
+                        <div className="register-loan-no-results" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5rem' }}>
+                          <span>No se pudo cargar el catálogo de libros por un problema de conexión.</span>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            leftIcon={<RefreshCw size={13} />}
+                            onClick={() => refetchResources()}
+                            disabled={isFetchingResources}
+                          >
+                            {isFetchingResources ? 'Reintentando...' : 'Reintentar carga'}
+                          </Button>
                         </div>
                       ) : filteredResources.length === 0 ? (
                         <div className="register-loan-no-results">
                           No se encontraron libros con "{resourceQuery}".
                         </div>
                       ) : (
-                        filteredResources.map((r) => {
+                        <>
+                        {filteredResources.slice(0, visibleResourcesLimit).map((r) => {
                           const isAvailable = r.availableCopies > 0;
                           const coverInitials =
                             r.coverInitials || r.title.slice(0, 2).toUpperCase();
@@ -911,7 +995,16 @@ export const AdminNewLoanPage: React.FC = () => {
                               </Button>
                             </div>
                           );
-                        })
+                        })}
+                        {filteredResources.length > visibleResourcesLimit && (
+                          <div style={{ padding: '0.5rem 0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.78rem', color: '#64748B', borderTop: '1px solid #E2E8F0' }}>
+                            <span>Mostrando {visibleResourcesLimit} de {filteredResources.length} libros</span>
+                            <Button type="button" size="sm" variant="outline" onClick={() => setVisibleResourcesLimit((prev) => prev + PAGE_WINDOW)}>
+                              Mostrar más
+                            </Button>
+                          </div>
+                        )}
+                        </>
                       )}
                     </div>
                   </div>

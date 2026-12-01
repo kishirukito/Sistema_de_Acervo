@@ -305,7 +305,10 @@ export function invalidateCatalogCache(key?: 'carreras' | 'loanTypes' | 'institu
   }
 }
 
-export async function fetchLoanTypes(): Promise<any[]> {
+export async function fetchLoanTypes(options?: {
+  throwOnError?: boolean;
+  signal?: AbortSignal;
+}): Promise<any[]> {
   const cached = getCachedCatalog('loanTypes');
   if (cached) return cached;
 
@@ -314,19 +317,32 @@ export async function fetchLoanTypes(): Promise<any[]> {
     const headers: Record<string, string> = {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     };
-    const res = await fetch('/api/v1/data/tipos-prestamo', { headers });
+    const res = await fetchWithTimeout('/api/v1/data/tipos-prestamo', {
+      headers,
+      signal: options?.signal,
+    });
     if (res.ok) {
       const data = await res.json();
       setCachedCatalog('loanTypes', data);
       return data;
     }
-  } catch (err) {
+    if (options?.throwOnError) {
+      throw new Error(`Error HTTP ${res.status} al cargar modalidades de préstamo`);
+    }
+  } catch (err: any) {
+    if (err?.name === 'AbortError') throw err;
     console.warn('[LoansAdminService] fetchLoanTypes failed:', err);
+    if (options?.throwOnError) {
+      throw err instanceof Error ? err : new Error('No se pudieron cargar las modalidades de préstamo');
+    }
   }
   return [];
 }
 
-export async function fetchInstituciones(): Promise<any[]> {
+export async function fetchInstituciones(options?: {
+  throwOnError?: boolean;
+  signal?: AbortSignal;
+}): Promise<any[]> {
   const cached = getCachedCatalog('instituciones');
   if (cached) return cached;
 
@@ -335,14 +351,24 @@ export async function fetchInstituciones(): Promise<any[]> {
     const headers: Record<string, string> = {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     };
-    const res = await fetch('/api/v1/data/instituciones', { headers });
+    const res = await fetchWithTimeout('/api/v1/data/instituciones', {
+      headers,
+      signal: options?.signal,
+    });
     if (res.ok) {
       const data = await res.json();
       setCachedCatalog('instituciones', data);
       return data;
     }
-  } catch (err) {
+    if (options?.throwOnError) {
+      throw new Error(`Error HTTP ${res.status} al cargar instituciones`);
+    }
+  } catch (err: any) {
+    if (err?.name === 'AbortError') throw err;
     console.warn('[LoansAdminService] fetchInstituciones failed:', err);
+    if (options?.throwOnError) {
+      throw err instanceof Error ? err : new Error('No se pudieron cargar las instituciones');
+    }
   }
   return [];
 }
