@@ -18,8 +18,8 @@ mkdir -p "$LOG_DIR"
 
   cd "$APP_DIR"
 
-  # Limpiar cambios locales menores en package-lock si existieran
-  git checkout -- frontend/package-lock.json 2>/dev/null || true
+  # Limpiar cambios locales menores en package-lock o permisos/EOL en scripts
+  git checkout -- frontend/package-lock.json deploy/scripts/ 2>/dev/null || true
 
   if ! git fetch origin develop; then
     echo "[ERROR] No se pudo conectar con GitHub (git fetch falló)."
