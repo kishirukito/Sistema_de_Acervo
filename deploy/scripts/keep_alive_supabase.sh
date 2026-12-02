@@ -20,11 +20,9 @@ mkdir -p "$LOG_DIR"
     exit 1
   fi
 
-  # Leer credenciales de forma segura desde backend/.env
-  set -a
-  # shellcheck disable=SC1090
-  source "$ENV_FILE"
-  set +a
+  # Leer únicamente las variables necesarias (evita errores si otros valores tienen espacios sin comillas)
+  SUPABASE_URL=$(grep -E '^SUPABASE_URL=' "$ENV_FILE" | head -n1 | cut -d'=' -f2- | tr -d '"' | tr -d "'" | tr -d '\r')
+  SUPABASE_SERVICE_ROLE_KEY=$(grep -E '^SUPABASE_SERVICE_ROLE_KEY=' "$ENV_FILE" | head -n1 | cut -d'=' -f2- | tr -d '"' | tr -d "'" | tr -d '\r')
 
   RESPONSE=$(curl -sS --max-time 15 -w "\nHTTP_CODE:%{http_code}" \
     "${SUPABASE_URL}/rest/v1/libros?select=id,titulo&limit=1" \
