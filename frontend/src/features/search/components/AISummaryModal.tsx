@@ -9,12 +9,17 @@ interface AISummaryModalProps {
   onClose: () => void;
 }
 
+interface NoticeState {
+  type: 'success' | 'info' | 'warning';
+  message: string;
+}
+
 export const AISummaryModal: React.FC<AISummaryModalProps> = ({ resource, onClose }) => {
   const [currentSummary, setCurrentSummary] = useState(resource?.aiSummary || '');
   const [currentSubjects, setCurrentSubjects] = useState<string[]>(resource?.subjects || []);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isPolling, setIsPolling] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<NoticeState | null>(null);
   const [currentModel, setCurrentModel] = useState<string | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -62,12 +67,15 @@ export const AISummaryModal: React.FC<AISummaryModalProps> = ({ resource, onClos
               resource.subjects = tags;
             }
             setCurrentModel(status.modelo || null);
-            setNotice('✅ Resumen IA generado y guardado en la base de datos.');
+            setNotice({ type: 'success', message: 'Resumen IA generado y guardado en la base de datos.' });
           }
         } else if (attempts >= MAX_ATTEMPTS) {
           stopPolling();
           setIsGenerating(false);
-          setNotice('⚠️ El modelo tardó demasiado. Se muestra el resumen heurístico guardado.');
+          setNotice({
+            type: 'warning',
+            message: 'El modelo tardó demasiado. Se muestra el resumen heurístico guardado.',
+          });
         }
       } catch {
         // No interrumpir el polling por errores de red transitorios
@@ -101,20 +109,23 @@ export const AISummaryModal: React.FC<AISummaryModalProps> = ({ resource, onClos
         // Si el backend devolvió estado "generando_ia", iniciar polling
         if (data.estado === 'generando_ia' && data.job_id) {
           setIsGenerating(false);
-          setNotice('⏳ Resumen heurístico guardado. El modelo IA está generando una versión mejorada en segundo plano...');
+          setNotice({
+            type: 'info',
+            message: 'Resumen heurístico guardado. El modelo IA está generando una versión mejorada en segundo plano...',
+          });
           startPolling(data.job_id);
         } else {
           setIsGenerating(false);
-          setNotice('✅ Resumen generado y guardado en la base de datos.');
+          setNotice({ type: 'success', message: 'Resumen generado y guardado en la base de datos.' });
         }
       } else {
         setIsGenerating(false);
-        setNotice('No se pudo generar el resumen.');
+        setNotice({ type: 'warning', message: 'No se pudo generar el resumen.' });
       }
     } catch (e: any) {
       console.error(e);
       setIsGenerating(false);
-      setNotice(e?.message || 'Error al conectar con el microservicio de IA.');
+      setNotice({ type: 'warning', message: e?.message || 'Error al conectar con el microservicio de IA.' });
     }
   };
 
@@ -197,20 +208,14 @@ export const AISummaryModal: React.FC<AISummaryModalProps> = ({ resource, onClos
             {notice && (
               <div
                 role="status"
-                className={`ai-summary-notice ${
-                  notice.startsWith('✅')
-                    ? 'ai-summary-notice--success'
-                    : notice.startsWith('⏳')
-                    ? 'ai-summary-notice--info'
-                    : 'ai-summary-notice--warning'
-                }`}
+                className={`ai-summary-notice ai-summary-notice--${notice.type}`}
               >
-                {notice.startsWith('✅') ? (
+                {notice.type === 'success' ? (
                   <CheckCircle2 size={13} aria-hidden="true" />
                 ) : (
                   <AlertCircle size={13} aria-hidden="true" />
                 )}
-                {notice}
+                {notice.message}
               </div>
             )}
           </div>
