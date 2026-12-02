@@ -35,6 +35,9 @@ app = FastAPI(
 
 # Configuración de CORS con orígenes explícitos (seguridad contra CSRF/wildcard)
 origins = [
+    "https://acervo.unipolidgo.edu.mx",
+    "http://acervo.unipolidgo.edu.mx",
+    "http://192.168.3.116",
     "http://localhost:5173",
     "http://127.0.0.1:5173",
     "http://localhost:5174",
