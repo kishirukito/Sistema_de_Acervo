@@ -40,7 +40,10 @@ export interface Book {
   reviewsCount?: number;
   topics?: string[];
   language?: string;
+  materialTypeId?: number | null;
   materialType?: string;
+  deweyCode?: string;
+  createdById?: string;
   schedule?: string;
 }
 

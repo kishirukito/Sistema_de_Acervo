@@ -27,14 +27,26 @@ export const ALL_BOOKS_KEY = 'all-books' as const;
  */
 const BOOKS_STALE_MS = 2 * 60 * 1000;
 
+function getSessionScopeKey(): string {
+  try {
+    const raw = localStorage.getItem('acervo_user');
+    if (!raw) return 'anon';
+    const parsed = JSON.parse(raw) as { id?: string; kind?: string };
+    return `${parsed.kind || 'USER'}:${parsed.id || 'anon'}`;
+  } catch {
+    return 'anon';
+  }
+}
+
 /**
  * Hook principal para leer la lista completa de libros.
  * Deduplicado: si varias páginas usan este hook al mismo tiempo,
  * React Query hace UNA sola petición.
  */
 export function useAllBooks() {
+  const scopeKey = getSessionScopeKey();
   return useQuery<Book[]>({
-    queryKey: [ALL_BOOKS_KEY],
+    queryKey: [ALL_BOOKS_KEY, scopeKey],
     queryFn: () => booksService.getAll(),
     staleTime: BOOKS_STALE_MS,
     // No re-fetching silencioso al ganar foco (el Realtime ya lo cubre).
@@ -50,8 +62,9 @@ export function useAllBooks() {
  * Si la caché no tiene datos todavía, devuelve undefined y isLoading=true.
  */
 export function useBookById(id: string | undefined) {
+  const scopeKey = getSessionScopeKey();
   return useQuery<Book[], Error, Book | undefined>({
-    queryKey: [ALL_BOOKS_KEY],
+    queryKey: [ALL_BOOKS_KEY, scopeKey],
     queryFn: () => booksService.getAll(),
     staleTime: BOOKS_STALE_MS,
     refetchOnWindowFocus: false,

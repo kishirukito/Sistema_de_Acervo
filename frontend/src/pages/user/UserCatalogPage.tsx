@@ -236,9 +236,7 @@ export const UserCatalogPage: React.FC = () => {
       setAppliedSearch(s);
     }
     const c = searchParams.get('category');
-    if (c !== null) {
-      setSelectedCategory(c);
-    }
+    setSelectedCategory(c ?? 'ALL');
   }, [searchParams]);
 
   // Unique authors, publication years and locations from MOCK_BOOKS

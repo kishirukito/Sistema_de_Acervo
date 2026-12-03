@@ -1,6 +1,71 @@
 import { supabase } from './supabase';
-import type { Book } from '../../types';
+import type { Book, User } from '../../types';
 import { MOCK_BOOKS } from '../../mocks/data';
+import { resolveCategory } from '../../constants';
+
+function normalizePersonText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function getCurrentSessionUser(): User | null {
+  try {
+    const raw = localStorage.getItem('acervo_user');
+    return raw ? (JSON.parse(raw) as User) : null;
+  } catch {
+    return null;
+  }
+}
+
+function isThesisBook(book: Book): boolean {
+  return (
+    book.materialTypeId === 2 ||
+    normalizePersonText(book.materialType || '').includes('tesis')
+  );
+}
+
+function doesThesisBelongToUser(book: Book, user: User): boolean {
+  if (book.createdById && user.id && book.createdById === user.id) {
+    return true;
+  }
+
+  const identifier = (user.identifierCode || '').trim().toLowerCase();
+  if (identifier.length >= 4) {
+    const dewey = (book.deweyCode || '').toLowerCase();
+    const isbn = (book.isbn || '').toLowerCase();
+    if (dewey.includes(identifier) || isbn.includes(identifier)) {
+      return true;
+    }
+  }
+
+  const userTokens = normalizePersonText(user.name || '').split(' ').filter(Boolean);
+  const authorTokens = normalizePersonText(book.author || '').split(' ').filter(Boolean);
+  if (userTokens.length >= 2 && authorTokens.length >= 2) {
+    const allUserInAuthor = userTokens.every((t) => authorTokens.includes(t));
+    const allAuthorInUser = authorTokens.every((t) => userTokens.includes(t));
+    if (allUserInAuthor || allAuthorInUser) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function canSessionUserViewBook(book: Book): boolean {
+  const user = getCurrentSessionUser();
+  if (!user || user.kind === 'ADMINISTRATIVE') {
+    return true;
+  }
+  if (!isThesisBook(book)) {
+    return true;
+  }
+  return doesThesisBelongToUser(book, user);
+}
 
 function mapSupabaseBookToBook(b: any): Book {
   const autores = b.libro_autores?.map((la: any) => la.autores?.nombre).filter(Boolean).join(', ') || 'Autor Desconocido';
@@ -10,11 +75,15 @@ function mapSupabaseBookToBook(b: any): Book {
   const disponibles = ejemplares.filter((e: any) => e.estado === 'disponible').length;
   const resumen = b.resumenes_ia?.[0];
 
-  // Extract category from clasificacion_dewey or libro_temas
-  let category = b.clasificacion_dewey || '000';
-  if ((!b.clasificacion_dewey || category === '000') && Array.isArray(b.libro_temas) && b.libro_temas.length > 0) {
+  // Prioritize canonical category from libro_temas; fall back to clasificacion_dewey
+  let category = '000';
+  if (Array.isArray(b.libro_temas) && b.libro_temas.length > 0) {
     const firstTema = b.libro_temas[0]?.temas?.codigo || b.libro_temas[0]?.temas?.nombre;
     if (firstTema) category = firstTema;
+  }
+  if ((!category || category === '000') && b.clasificacion_dewey) {
+    const resolved = resolveCategory(b.clasificacion_dewey);
+    category = resolved ? resolved.code : b.clasificacion_dewey;
   }
 
   return {
@@ -25,12 +94,16 @@ function mapSupabaseBookToBook(b: any): Book {
     publisher: editorial,
     publishYear: b.anio_publicacion || 2024,
     category,
-    totalCopies: ejemplares.length || 1,
-    availableCopies: disponibles > 0 ? disponibles : 1,
+    totalCopies: ejemplares.length,
+    availableCopies: disponibles,
     location: ejemplares[0]?.ubicacion_estante || 'Pasillo 2, Estante A',
     coverUrl: b.portada_url,
     description: resumen?.resumen_texto || 'Obra especializada del acervo bibliográfico institucional.',
     topics: resumen?.palabras_clave?.split(',').map((s: string) => s.trim()) || ['Software', 'Ingeniería'],
+    materialTypeId: b.tipo_material_id ?? b.tipos_material?.id ?? null,
+    materialType: b.tipos_material?.nombre || '',
+    deweyCode: b.clasificacion_dewey || '',
+    createdById: b.creado_por_id || undefined,
   };
 }
 
@@ -44,14 +117,14 @@ export const booksService = {
       while (true) {
         const { data, error } = await supabase
           .from('libros')
-          .select('*, libro_autores(*, autores(*)), editoriales(*), ejemplares(*), resumenes_ia(*), libro_temas(*, temas(*))')
+          .select('*, tipos_material(id,nombre), libro_autores(*, autores(*)), editoriales(*), ejemplares(*), resumenes_ia(*), libro_temas(*, temas(*))')
           .order('created_at', { ascending: false })
           .order('id', { ascending: true })
           .range(offset, offset + batchSize - 1);
 
         if (error) {
           if (allRows.length > 0) break;
-          return MOCK_BOOKS;
+          return MOCK_BOOKS.filter(canSessionUserViewBook);
         }
 
         if (!data || data.length === 0) {
@@ -66,12 +139,12 @@ export const booksService = {
       }
 
       if (allRows.length === 0) {
-        return MOCK_BOOKS;
+        return MOCK_BOOKS.filter(canSessionUserViewBook);
       }
 
-      return allRows.map(mapSupabaseBookToBook);
+      return allRows.map(mapSupabaseBookToBook).filter(canSessionUserViewBook);
     } catch {
-      return MOCK_BOOKS;
+      return MOCK_BOOKS.filter(canSessionUserViewBook);
     }
   },
 
@@ -79,17 +152,20 @@ export const booksService = {
     try {
       const { data, error } = await supabase
         .from('libros')
-        .select('*, libro_autores(*, autores(*)), editoriales(*), ejemplares(*), resumenes_ia(*), libro_temas(*, temas(*))')
+        .select('*, tipos_material(id,nombre), libro_autores(*, autores(*)), editoriales(*), ejemplares(*), resumenes_ia(*), libro_temas(*, temas(*))')
         .eq('id', id)
         .single();
 
       if (error || !data) {
-        return MOCK_BOOKS.find((b) => b.id === id);
+        const mock = MOCK_BOOKS.find((b) => b.id === id);
+        return mock && canSessionUserViewBook(mock) ? mock : undefined;
       }
 
-      return mapSupabaseBookToBook(data);
+      const mapped = mapSupabaseBookToBook(data);
+      return canSessionUserViewBook(mapped) ? mapped : undefined;
     } catch {
-      return MOCK_BOOKS.find((b) => b.id === id);
+      const mock = MOCK_BOOKS.find((b) => b.id === id);
+      return mock && canSessionUserViewBook(mock) ? mock : undefined;
     }
   },
 

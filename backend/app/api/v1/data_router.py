@@ -507,21 +507,96 @@ async def get_tipos_material(current_user: Dict[str, Any] = Depends(get_current_
             detail="Error al consultar los tipos de material."
         )
 
+def _normalize_person_text(value: str) -> str:
+    import unicodedata
+    import re
+    nfkd = unicodedata.normalize("NFKD", value or "")
+    ascii_str = "".join(ch for ch in nfkd if not unicodedata.combining(ch)).lower()
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9\s]", " ", ascii_str)).strip()
+
+
+def _is_thesis_row(book: Dict[str, Any]) -> bool:
+    if book.get("tipo_material_id") == 2:
+        return True
+    tm = book.get("tipos_material")
+    if isinstance(tm, dict) and "tesis" in str(tm.get("nombre") or "").lower():
+        return True
+    return False
+
+
+def _filter_libros_for_user(
+    libros: List[Dict[str, Any]],
+    current_user: Dict[str, Any],
+    user_record: Optional[Dict[str, Any]] = None,
+) -> List[Dict[str, Any]]:
+    user_role = str(current_user.get("rol") or "").lower()
+    user_kind = str(current_user.get("kind") or "").upper()
+    if user_role in ("admin", "superadmin", "bibliotecario") or user_kind in ("ADMINISTRATIVE", "ADMIN", "SUPERADMIN"):
+        return libros
+
+    uid = str(current_user.get("id") or "")
+    full_name = str((user_record or {}).get("nombre_completo") or current_user.get("name") or "")
+    identifier = str((user_record or {}).get("matricula_o_nomina") or "").strip().lower()
+    user_tokens = [t for t in _normalize_person_text(full_name).split(" ") if t]
+
+    visible: List[Dict[str, Any]] = []
+    for book in libros:
+        if not _is_thesis_row(book):
+            visible.append(book)
+            continue
+
+        if uid and str(book.get("creado_por_id") or "") == uid:
+            visible.append(book)
+            continue
+
+        if len(identifier) >= 4:
+            dewey = str(book.get("clasificacion_dewey") or "").lower()
+            isbn = str(book.get("isbn") or "").lower()
+            if identifier in dewey or identifier in isbn:
+                visible.append(book)
+                continue
+
+        if len(user_tokens) >= 2:
+            autores = [
+                str((la.get("autores") or {}).get("nombre") or "")
+                for la in (book.get("libro_autores") or [])
+                if isinstance(la, dict)
+            ]
+            author_tokens = [t for t in _normalize_person_text(" ".join(autores)).split(" ") if t]
+            if len(author_tokens) >= 2 and (
+                all(t in author_tokens for t in user_tokens)
+                or all(t in user_tokens for t in author_tokens)
+            ):
+                visible.append(book)
+
+    return visible
+
+
 @router.get("/libros", response_model=List[Dict[str, Any]])
 async def get_all_libros(current_user: Dict[str, Any] = Depends(get_current_user)):
     """Obtiene el catálogo de libros con autores y ejemplares con caché de 60s. Requiere usuario autenticado."""
     cached = get_cached_data("libros")
-    if cached is not None:
+    if cached is None:
+        try:
+            cached = await supabase_service.get_catalog()
+            set_cached_data("libros", cached)
+        except Exception:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Error al consultar el catálogo de libros."
+            )
+
+    user_role = str(current_user.get("rol") or "").lower()
+    user_kind = str(current_user.get("kind") or "").upper()
+    if user_role in ("admin", "superadmin", "bibliotecario") or user_kind in ("ADMINISTRATIVE", "ADMIN", "SUPERADMIN"):
         return cached
+
+    user_record = None
     try:
-        data = await supabase_service.get_catalog()
-        set_cached_data("libros", data)
-        return data
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Error al consultar el catálogo de libros."
-        )
+        user_record = await supabase_service.get_user_by_id(str(current_user.get("id") or ""))
+    except Exception:
+        user_record = None
+    return _filter_libros_for_user(cached, current_user, user_record)
 
 @router.post("/prestamos")
 async def create_prestamo(

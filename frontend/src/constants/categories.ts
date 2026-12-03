@@ -192,11 +192,14 @@ export const resolveCategory = (input?: string | null): BibliographicCategory | 
   );
   if (byNameOrLabel) return byNameOrLabel;
 
-  // 3. Coincidencia si el texto empieza con "XXX — " o "XXX - "
-  const prefixMatch = trimmed.match(/^(\d{3})\s*[-—]/);
+  // 3. Coincidencia si el texto empieza con "XXX — " o "XXX - " o un número Dewey de 3 dígitos (ej. "515 Z69A 2000", "004.67")
+  const prefixMatch = trimmed.match(/^(\d{3})(?:\s*[-—]|\b|\.)/);
   if (prefixMatch && prefixMatch[1]) {
-    const fromPrefix = BIBLIOGRAPHIC_CATEGORIES.find((c) => c.code === prefixMatch[1]);
-    if (fromPrefix) return fromPrefix;
+    const exactCode = BIBLIOGRAPHIC_CATEGORIES.find((c) => c.code === prefixMatch[1]);
+    if (exactCode) return exactCode;
+    const hundredGroup = String(Math.floor(Number(prefixMatch[1]) / 100) * 100).padStart(3, '0');
+    const fromGroup = BIBLIOGRAPHIC_CATEGORIES.find((c) => c.code === hundredGroup);
+    if (fromGroup) return fromGroup;
   }
 
   // 4. Mapeo de términos legados

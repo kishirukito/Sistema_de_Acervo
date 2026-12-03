@@ -318,7 +318,7 @@ class SupabaseService:
         """Obtiene todo el catálogo de libros descargando los lotes en paralelo."""
         base_select = (
             f"{self.base_url}/libros?select="
-            "id,isbn,titulo,anio_publicacion,edicion,portada_url,editorial_id,clasificacion_dewey,tipo_material_id,"
+            "id,isbn,titulo,anio_publicacion,edicion,portada_url,editorial_id,clasificacion_dewey,tipo_material_id,creado_por_id,"
             "tipos_material(id,nombre),"
             "editoriales(nombre),"
             "libro_autores(orden,autores(nombre)),"

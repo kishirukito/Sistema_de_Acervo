@@ -8,7 +8,7 @@
 import { supabase } from './supabase';
 import { MOCK_RESOURCES } from '../../features/catalog/catalog.mock';
 import type { Resource, ResourceStatus, MaterialTypeOption } from '../../features/catalog/catalog.types';
-import { getCategoryFullLabel } from '../../constants';
+import { getCategoryFullLabel, resolveCategory } from '../../constants';
 import { fetchWithTimeout } from '../../utils/fetchWithTimeout';
 
 /**
@@ -57,15 +57,19 @@ function mapLibroToResource(row: any): Resource {
     status = 'LOW_STOCK';
   }
 
-  // Get category code from clasificacion_dewey or temas (first tema) or fallback
-  let category = row.clasificacion_dewey || '000';
-  if ((!row.clasificacion_dewey || category === '000') && Array.isArray(row.libro_temas) && row.libro_temas.length > 0) {
+  // Prioritize canonical category from libro_temas; fall back to clasificacion_dewey
+  let category = '000';
+  if (Array.isArray(row.libro_temas) && row.libro_temas.length > 0) {
     const firstTema = row.libro_temas[0];
     if (firstTema.temas?.codigo) {
       category = firstTema.temas.codigo;
     } else if (firstTema.temas?.nombre) {
       category = firstTema.temas.nombre;
     }
+  }
+  if ((!category || category === '000') && row.clasificacion_dewey) {
+    const resolved = resolveCategory(row.clasificacion_dewey);
+    category = resolved ? resolved.code : row.clasificacion_dewey;
   }
 
   // AI summary description
