@@ -94,7 +94,21 @@
   align-items: center;
   gap: 16px;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+  text-align: left;
+  font-family: inherit;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.user-loans-metric-card--clickable {
+  cursor: pointer;
+}
+
+.user-loans-metric-card--active {
+  border-color: #2563EB;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.18);
 }
 
 .user-loans-metric-card:hover {
@@ -992,6 +1006,14 @@
 
   .user-loans-tabs {
     width: 100%;
+    flex-wrap: wrap;
+    overflow-x: visible;
+    gap: 6px;
+  }
+
+  .user-loans-tab-btn {
+    padding: 6px 10px;
+    font-size: 0.8125rem;
   }
 
   .user-loans-btn-renew-all {

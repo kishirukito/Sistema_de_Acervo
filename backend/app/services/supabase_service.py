@@ -1283,6 +1283,11 @@ class SupabaseService:
             if full_name:
                 payload["nombre_completo"] = str(full_name).strip()
 
+            # Correo electrónico
+            raw_email = updates.get("email")
+            if raw_email is not None and str(raw_email).strip():
+                payload["email"] = str(raw_email).strip().lower()
+
             # Matrícula / nómina (solo si tiene valor)
             mat = updates.get("matricula_o_nomina") or updates.get("identifier")
             if mat:

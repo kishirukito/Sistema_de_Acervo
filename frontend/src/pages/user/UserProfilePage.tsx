@@ -9,9 +9,17 @@ import {
   Info,
   LogOut,
   AlertCircle,
+  Bookmark,
+  BookOpen,
+  Trash2,
 } from 'lucide-react';
 import { useAuth } from '../../features/auth/AuthContext';
 import { fetchCarreras } from '../../services/api/loans-admin.service';
+import {
+  getFavoriteBooks,
+  removeFavoriteBook,
+  type FavoriteBookItem,
+} from '../../features/favorites/favorites.storage';
 import type { Carrera } from '../../features/users/users.types';
 import './UserProfilePage.css';
 
@@ -101,13 +109,27 @@ export const UserProfilePage: React.FC = () => {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
-  const [showCurrent, setShowCurrent] = useState(false);
   const [showNew, setShowNew] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
 
   // Toast feedback state
   const [toast, setToast] = useState<ToastState | null>(null);
+
+  // Saved favorite books (persisted per user in localStorage)
+  const [favoriteBooks, setFavoriteBooks] = useState<FavoriteBookItem[]>(() =>
+    getFavoriteBooks(user?.id)
+  );
+
+  useEffect(() => {
+    setFavoriteBooks(getFavoriteBooks(user?.id));
+  }, [user?.id]);
+
+  const handleRemoveFavorite = (bookId: string) => {
+    const updated = removeFavoriteBook(user?.id, bookId);
+    setFavoriteBooks(updated);
+    showToast('Libro eliminado de tus favoritos.', 'success');
+  };
 
   useEffect(() => {
     if (!toast) return;
@@ -163,43 +185,49 @@ export const UserProfilePage: React.FC = () => {
           'Content-Type': 'application/json',
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         };
-        const res = await fetch(`/api/v1/data/usuarios/${user.id}`, {
+        const res = await fetch(`/api/v1/data/usuarios/${encodeURIComponent(user.id)}`, {
           method: 'PATCH',
           headers,
           body: JSON.stringify({
             nombre_completo: fullName.trim(),
+            email: email.trim().toLowerCase(),
             telefono: phone.trim() || null,
             // carrera_id y dependencia_o_area solo modificables por Admin
           }),
         });
-        if (res.ok) {
-          // Sync updated fields into localStorage so reload shows current values
-          const SESSION_KEY = 'sistema-acervo-session';
-          try {
-            const raw = localStorage.getItem(SESSION_KEY);
-            if (raw) {
-              const session = JSON.parse(raw);
-              if (session?.user) {
-                session.user.name = fullName.trim();
-                session.user.phone = phone.trim() || null;
-                localStorage.setItem(SESSION_KEY, JSON.stringify(session));
-              }
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          showToast(errData.detail || 'Error al guardar los cambios en la base de datos.', 'error');
+          return;
+        }
+        // Sync updated fields into localStorage so reload shows current values
+        const SESSION_KEY = 'sistema-acervo-session';
+        try {
+          const raw = localStorage.getItem(SESSION_KEY);
+          if (raw) {
+            const session = JSON.parse(raw);
+            if (session?.user) {
+              session.user.name = fullName.trim();
+              session.user.email = email.trim().toLowerCase();
+              session.user.phone = phone.trim() || null;
+              localStorage.setItem(SESSION_KEY, JSON.stringify(session));
             }
-            const rawCurrent = localStorage.getItem('acervo_current_user');
-            if (rawCurrent) {
-              const cu = JSON.parse(rawCurrent);
-              cu.name = fullName.trim();
-              cu.phone = phone.trim() || null;
-              localStorage.setItem('acervo_current_user', JSON.stringify(cu));
-            }
-          } catch {
-            // non-blocking: session sync failed but save succeeded
           }
+          const rawCurrent = localStorage.getItem('acervo_current_user');
+          if (rawCurrent) {
+            const cu = JSON.parse(rawCurrent);
+            cu.name = fullName.trim();
+            cu.email = email.trim().toLowerCase();
+            cu.phone = phone.trim() || null;
+            localStorage.setItem('acervo_current_user', JSON.stringify(cu));
+          }
+        } catch {
+          // non-blocking: session sync failed but save succeeded
         }
       }
       showToast('Cambios guardados correctamente.', 'success');
     } catch {
-      showToast('Cambios guardados localmente.', 'success');
+      showToast('Error de conexión con el servidor.', 'error');
     }
   };
 
@@ -221,7 +249,7 @@ export const UserProfilePage: React.FC = () => {
   };
 
   // Password update handler
-  const handleUpdatePassword = (e: React.FormEvent) => {
+  const handleUpdatePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setPasswordError(null);
 
@@ -246,11 +274,37 @@ export const UserProfilePage: React.FC = () => {
       return;
     }
 
-    // Success
-    setCurrentPassword('');
-    setNewPassword('');
-    setConfirmPassword('');
-    showToast('Contraseña actualizada correctamente.', 'success');
+    try {
+      const token = localStorage.getItem('acervo_token');
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      };
+      const res = await fetch('/api/v1/auth/password', {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({
+          current_password: currentPassword,
+          new_password: newPassword,
+        }),
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        const msg = errData.detail || 'Error al actualizar la contraseña.';
+        setPasswordError(msg);
+        showToast(msg, 'error');
+        return;
+      }
+
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      showToast('Contraseña actualizada correctamente en la base de datos.', 'success');
+    } catch {
+      const msg = 'Error de conexión al actualizar la contraseña.';
+      setPasswordError(msg);
+      showToast(msg, 'error');
+    }
   };
 
   // Logout handler
@@ -501,6 +555,83 @@ export const UserProfilePage: React.FC = () => {
         </div>
       </section>
 
+      {/* 4b. Card: Guardados en favoritos */}
+      <section className="user-profile-card" aria-labelledby="heading-favorites">
+        <div className="user-profile-favorites-header">
+          <div>
+            <h2 id="heading-favorites" className="user-profile-section-title" style={{ marginBottom: 4 }}>
+              Guardados en favoritos
+            </h2>
+            <p className="user-profile-favorites-subtitle">
+              Accede rápido a los libros que marcaste como favoritos en el catálogo.
+            </p>
+          </div>
+          <span className="user-profile-favorites-count">
+            {favoriteBooks.length} {favoriteBooks.length === 1 ? 'libro' : 'libros'}
+          </span>
+        </div>
+
+        {favoriteBooks.length === 0 ? (
+          <div className="user-profile-favorites-empty">
+            <Bookmark size={28} color="#94A3B8" aria-hidden="true" />
+            <p className="user-profile-favorites-empty-text">
+              Aún no tienes libros guardados en favoritos.
+            </p>
+            <button
+              type="button"
+              className="user-profile-btn-outline"
+              onClick={() => navigate('/user/catalog')}
+            >
+              Explorar catálogo
+            </button>
+          </div>
+        ) : (
+          <div className="user-profile-favorites-list">
+            {favoriteBooks.map((fav) => (
+              <article key={fav.id} className="user-profile-favorite-item">
+                <div className="user-profile-favorite-thumb" aria-hidden="true">
+                  {fav.coverUrl ? (
+                    <img src={fav.coverUrl} alt="" className="user-profile-favorite-thumb-img" />
+                  ) : (
+                    <BookOpen size={20} color="#2563EB" />
+                  )}
+                </div>
+                <div className="user-profile-favorite-info">
+                  <h3 className="user-profile-favorite-title" title={fav.title}>
+                    {fav.title}
+                  </h3>
+                  <p className="user-profile-favorite-meta">
+                    {fav.author}
+                    {fav.category ? ` · ${fav.category}` : ''}
+                    {fav.publicationYear ? ` (${fav.publicationYear})` : ''}
+                  </p>
+                </div>
+                <div className="user-profile-favorite-actions">
+                  <button
+                    type="button"
+                    className="user-profile-btn-outline user-profile-btn-sm"
+                    onClick={() =>
+                      navigate(`/user/book/${fav.id}`, { state: { from: '/user/profile' } })
+                    }
+                  >
+                    Ver libro
+                  </button>
+                  <button
+                    type="button"
+                    className="user-profile-favorite-remove-btn"
+                    onClick={() => handleRemoveFavorite(fav.id)}
+                    aria-label={`Quitar ${fav.title} de favoritos`}
+                    title="Quitar de favoritos"
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
       {/* 5. Card 4: Seguridad */}
       <section className="user-profile-card" aria-labelledby="heading-security">
         <h2 id="heading-security" className="user-profile-section-title">
@@ -513,7 +644,7 @@ export const UserProfilePage: React.FC = () => {
           <span>Para actualizar tu contraseña, confirma primero tu contraseña actual.</span>
         </div>
 
-        <form onSubmit={handleUpdatePassword}>
+        <form onSubmit={handleUpdatePassword} autoComplete="off">
           <div className="user-profile-form-grid-3col">
             {/* Contraseña actual */}
             <div className="user-profile-field-group">
@@ -523,21 +654,14 @@ export const UserProfilePage: React.FC = () => {
               <div className="user-profile-input-wrapper">
                 <input
                   id="input-current-password"
-                  type={showCurrent ? 'text' : 'password'}
+                  name="input-current-password"
+                  type="password"
                   className="user-profile-input"
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
                   placeholder="••••••••"
-                  autoComplete="current-password"
+                  autoComplete="new-password"
                 />
-                <button
-                  type="button"
-                  className="user-profile-input-eye-btn"
-                  onClick={() => setShowCurrent(!showCurrent)}
-                  aria-label={showCurrent ? 'Ocultar contraseña actual' : 'Mostrar contraseña actual'}
-                >
-                  {showCurrent ? <EyeOff size={16} /> : <Eye size={16} />}
-                </button>
               </div>
             </div>
 

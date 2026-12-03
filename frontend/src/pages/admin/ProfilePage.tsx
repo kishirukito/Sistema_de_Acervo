@@ -160,12 +160,20 @@ export const ProfilePage: React.FC = () => {
           'Content-Type': 'application/json',
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         };
-        await fetch(`/api/v1/data/usuarios/${encodeURIComponent(targetId)}`, {
+        const res = await fetch(`/api/v1/data/usuarios/${encodeURIComponent(targetId)}`, {
           method: 'PATCH',
           headers,
           body: JSON.stringify({ avatar_url: newAvatarUrl }),
         });
-      } catch {}
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          showToast(errData.detail || 'Error al guardar la foto de perfil en la base de datos.', true);
+          return;
+        }
+      } catch (err: any) {
+        showToast(err?.message || 'Error de conexión al guardar la foto de perfil.', true);
+        return;
+      }
     }
 
     const newProfile: UserProfileData = {

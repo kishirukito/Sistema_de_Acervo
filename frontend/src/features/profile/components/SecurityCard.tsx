@@ -14,7 +14,6 @@ export const SecurityCard: React.FC<SecurityCardProps> = ({ onPasswordUpdated })
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
 
-  const [showCurrent, setShowCurrent] = useState(false);
   const [showNew, setShowNew] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
 
@@ -99,7 +98,7 @@ export const SecurityCard: React.FC<SecurityCardProps> = ({ onPasswordUpdated })
         </p>
       </div>
 
-      <form onSubmit={handleSubmit} noValidate>
+      <form onSubmit={handleSubmit} noValidate autoComplete="off">
         <div className="profile-security-stack">
           {/* Contraseña Actual */}
           <div className="profile-field-group">
@@ -109,7 +108,9 @@ export const SecurityCard: React.FC<SecurityCardProps> = ({ onPasswordUpdated })
             <div className="profile-input-wrapper">
               <input
                 id="sec-current-pwd"
-                type={showCurrent ? 'text' : 'password'}
+                name="sec-current-pwd"
+                type="password"
+                autoComplete="new-password"
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
                 placeholder="Tu contraseña actual"
@@ -117,14 +118,6 @@ export const SecurityCard: React.FC<SecurityCardProps> = ({ onPasswordUpdated })
                   errors.currentPassword ? 'profile-input-field--error' : ''
                 }`}
               />
-              <button
-                type="button"
-                className="profile-input-eye-btn"
-                onClick={() => setShowCurrent((prev) => !prev)}
-                aria-label={showCurrent ? 'Ocultar contraseña' : 'Ver contraseña'}
-              >
-                {showCurrent ? <Eye size={16} /> : <EyeOff size={16} />}
-              </button>
             </div>
             {errors.currentPassword && (
               <span className="profile-field-error" role="alert">
@@ -141,7 +134,9 @@ export const SecurityCard: React.FC<SecurityCardProps> = ({ onPasswordUpdated })
             <div className="profile-input-wrapper">
               <input
                 id="sec-new-pwd"
+                name="sec-new-pwd"
                 type={showNew ? 'text' : 'password'}
+                autoComplete="new-password"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 placeholder="Mínimo 8 caracteres"
@@ -173,7 +168,9 @@ export const SecurityCard: React.FC<SecurityCardProps> = ({ onPasswordUpdated })
             <div className="profile-input-wrapper">
               <input
                 id="sec-confirm-pwd"
+                name="sec-confirm-pwd"
                 type={showConfirm ? 'text' : 'password'}
+                autoComplete="new-password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="Repite la nueva contraseña"

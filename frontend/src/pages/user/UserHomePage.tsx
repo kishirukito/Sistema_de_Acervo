@@ -14,7 +14,7 @@ import {
   Globe,
   ArrowRight,
   ChevronRight,
-  Bookmark,
+  FileText,
   ClipboardCheck,
   X,
   Code,
@@ -402,7 +402,7 @@ export const UserHomePage: React.FC = () => {
 
             <Link to="/user/requests" className="reader-acceso-card">
               <div className="reader-acceso-icon-box" aria-hidden="true">
-                <Bookmark size={18} />
+                <FileText size={18} />
               </div>
               <div className="reader-acceso-info">
                 <h4 className="reader-acceso-title">Mis solicitudes</h4>

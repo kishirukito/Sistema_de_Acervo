@@ -3,7 +3,7 @@ import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import {
   Home,
   BookOpen,
-  Bookmark,
+  FileText,
   ClipboardCheck,
   User,
   Sparkles,
@@ -38,7 +38,7 @@ export const ReaderSidebar: React.FC<ReaderSidebarProps> = ({
   const navItems = [
     { label: 'Inicio', path: '/user/home', icon: Home },
     { label: 'Explorar catálogo', path: '/user/catalog', icon: BookOpen },
-    { label: 'Mis solicitudes', path: '/user/requests', icon: Bookmark },
+    { label: 'Mis solicitudes', path: '/user/requests', icon: FileText },
     { label: 'Mis préstamos', path: '/user/loans', icon: ClipboardCheck },
     { label: 'Mi perfil', path: '/user/profile', icon: User },
   ];
@@ -183,11 +183,8 @@ export const ReaderSidebar: React.FC<ReaderSidebarProps> = ({
                   tema general o ISBN desde el buscador principal o explorar por categorías temáticas.
                 </div>
                 <div className="reader-modal-tip-item">
-                  <strong>Atención en sala:</strong> De lunes a viernes de 8:00 a 19:00 hrs en el
-                  mostrador central de biblioteca.
-                </div>
-                <div className="reader-modal-tip-item">
-                  <strong>Correo de contacto:</strong> biblioteca@acervo.edu.mx
+                  <strong>Atención en biblioteca:</strong> Acude a la Biblioteca CIU de lunes a
+                  viernes, en horario de 9:00 AM a 4:00 PM.
                 </div>
               </div>
             </div>

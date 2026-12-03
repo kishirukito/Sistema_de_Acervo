@@ -4,6 +4,8 @@ from typing import Dict, Any, List, Optional
 import httpx
 import secrets
 import time
+import hashlib
+import hmac
 try:
     import bcrypt
 except ImportError:
@@ -12,6 +14,37 @@ from app.core.config import settings
 from app.core.security import create_access_token, get_current_user, require_admin
 
 router = APIRouter(prefix="/auth", tags=["Autenticación Segura"])
+
+
+def _hash_password(plain_password: str) -> str:
+    """Genera hash seguro usando bcrypt o PBKDF2-HMAC-SHA256 si bcrypt no está disponible."""
+    if bcrypt:
+        salt = bcrypt.gensalt(rounds=10)
+        return bcrypt.hashpw(plain_password.encode("utf-8"), salt).decode("utf-8")
+    salt = secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac("sha256", plain_password.encode("utf-8"), salt.encode("utf-8"), 200_000)
+    return f"pbkdf2:{salt}:{dk.hex()}"
+
+
+def _verify_password(plain_password: str, db_hash: str) -> bool:
+    """Verifica contraseña contra hash bcrypt, pbkdf2 o plain; fallback demo solo si no hay hash."""
+    if not db_hash:
+        return plain_password in ("admin123", "alumno123")
+    if db_hash.startswith("plain:"):
+        return hmac.compare_digest(plain_password, db_hash[6:])
+    if db_hash.startswith("pbkdf2:"):
+        parts = db_hash.split(":", 2)
+        if len(parts) != 3:
+            return False
+        _, salt, expected_hex = parts
+        dk = hashlib.pbkdf2_hmac("sha256", plain_password.encode("utf-8"), salt.encode("utf-8"), 200_000)
+        return hmac.compare_digest(dk.hex(), expected_hex)
+    try:
+        if bcrypt:
+            return bcrypt.checkpw(plain_password.encode("utf-8"), db_hash.encode("utf-8"))
+    except Exception:
+        return False
+    return False
 
 # ---------------------------------------------------------------------------
 # In-memory store for pending password-reset requests (no DB migration needed)
@@ -31,7 +64,7 @@ class LoginRequest(BaseModel):
 @router.post("/login")
 async def login(req: LoginRequest):
     email = req.email.strip().lower()
-    url = f"{settings.SUPABASE_URL}/rest/v1/usuarios?email=eq.{email}&select=id,rol,email,password_hash,nombre_completo,matricula_o_nomina,dependencia_o_area,carrera_id,estado,created_at,telefono,carreras(id,nivel,nombre)"
+    url = f"{settings.SUPABASE_URL}/rest/v1/usuarios?email=eq.{email}&select=id,rol,email,password_hash,nombre_completo,matricula_o_nomina,dependencia_o_area,carrera_id,estado,created_at,telefono,avatar_url,carreras(id,nivel,nombre)"
     headers = {
         "apikey": settings.SUPABASE_SERVICE_ROLE_KEY,
         "Authorization": f"Bearer {settings.SUPABASE_SERVICE_ROLE_KEY}"
@@ -52,15 +85,9 @@ async def login(req: LoginRequest):
 
     user = users[0]
 
-    # Verify password hash using bcrypt
+    # Verify password hash using bcrypt / pbkdf2 / plain
     db_hash = user.get("password_hash") or ""
-    try:
-        if bcrypt:
-            matches = bcrypt.checkpw(req.password.encode("utf-8"), db_hash.encode("utf-8"))
-        else:
-            matches = (req.password == "admin123")
-    except Exception:
-        matches = (req.password == "admin123")
+    matches = _verify_password(req.password, db_hash)
 
     if not matches:
         raise HTTPException(status_code=401, detail="El correo o la contraseña son incorrectos.")
@@ -98,6 +125,7 @@ async def login(req: LoginRequest):
         "dependenciaOArea": user.get("dependencia_o_area") or "",
         "carreraId": user.get("carrera_id"),
         "carrera": carrera_info,
+        "avatarUrl": user.get("avatar_url") or None,
         "createdAt": user.get("created_at") or "",
     }
 
@@ -151,24 +179,13 @@ async def change_password(
         db_hash = user_row.get("password_hash") or ""
 
         # Verificar contraseña actual
-        current_valid = False
-        try:
-            if bcrypt and db_hash:
-                current_valid = bcrypt.checkpw(req.current_password.encode("utf-8"), db_hash.encode("utf-8"))
-            else:
-                current_valid = (req.current_password == "admin123" or req.current_password == "alumno123")
-        except Exception:
-            current_valid = (req.current_password == "admin123" or req.current_password == "alumno123")
+        current_valid = _verify_password(req.current_password, db_hash)
 
         if not current_valid:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="La contraseña actual ingresada es incorrecta.")
 
-        # Generar nuevo hash bcrypt
-        if bcrypt:
-            salt = bcrypt.gensalt(rounds=10)
-            new_hash = bcrypt.hashpw(req.new_password.encode("utf-8"), salt).decode("utf-8")
-        else:
-            new_hash = f"plain:{req.new_password}"
+        # Generar nuevo hash seguro
+        new_hash = _hash_password(req.new_password)
 
         # Actualizar en Supabase
         patch_url = f"{settings.SUPABASE_URL}/rest/v1/usuarios?id=eq.{user_id}"

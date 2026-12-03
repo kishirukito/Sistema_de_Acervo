@@ -93,3 +93,12 @@ p {
   align-items: center;
   gap: 12px;
 }
+
+/* Evitar zoom automático en iOS Safari al enfocar inputs/selects (< 16px) */
+@media (max-width: 768px) {
+  input:not([type='checkbox']):not([type='radio']),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}

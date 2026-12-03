@@ -13,12 +13,12 @@ import {
   Infinity as InfinityIcon,
   X,
   MapPin,
-  Mail,
-  Phone,
   Bookmark,
 } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { fetchMyLoans } from '../../services/api/loans.service';
 import { useAllBooks } from '../../features/catalog/books.query';
+import { USER_SOLICITUDES_KEY } from '../../features/loans/solicitudes.query';
 import type { Book, Loan } from '../../types';
 import { resolveCategory } from '../../constants';
 import { useRealtimeTable } from '../../hooks/useRealtimeTable';
@@ -124,7 +124,8 @@ const getBookCoverVisual = (book?: Book | null): CoverVisualMetadata => {
  */
 const formatDisplayDate = (dateStr?: string): string => {
   if (!dateStr) return '—';
-  const parts = dateStr.split('-');
+  const cleanDate = dateStr.slice(0, 10);
+  const parts = cleanDate.split('-');
   if (parts.length !== 3) return dateStr;
   const year = parseInt(parts[0], 10);
   const month = parseInt(parts[1], 10);
@@ -140,11 +141,26 @@ const formatDisplayDate = (dateStr?: string): string => {
   return `${dayStr} ${monthNames[date.getMonth()]} ${year}`;
 };
 
+const getSuggestedRenewalDate = (baseDateStr?: string): string => {
+  const today = new Date();
+  let base = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  if (baseDateStr) {
+    const [y, m, d] = baseDateStr.slice(0, 10).split('-').map(Number);
+    if (!isNaN(y) && !isNaN(m) && !isNaN(d)) {
+      const parsed = new Date(y, m - 1, d);
+      if (parsed > base) base = parsed;
+    }
+  }
+  base.setDate(base.getDate() + 7);
+  const yyyy = base.getFullYear();
+  const mm = String(base.getMonth() + 1).padStart(2, '0');
+  const dd = String(base.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+};
+
 /**
  * Evaluates loan urgency and visual status relative to system simulation date (2026-10-05).
  */
-const REFERENCE_DATE_STR = '2026-10-05';
-
 export interface LoanUrgencyInfo {
   category: 'ACTIVE' | 'DUE_SOON' | 'OVERDUE' | 'RETURNED';
   badgeLabel: string;
@@ -170,14 +186,18 @@ const getLoanUrgencyInfo = (loan: Loan): LoanUrgencyInfo => {
     };
   }
 
-  // Parse dueDate YYYY-MM-DD
-  const [dYear, dMonth, dDay] = loan.dueDate.split('-').map(Number);
-  const [rYear, rMonth, rDay] = REFERENCE_DATE_STR.split('-').map(Number);
-  const dueDate = new Date(dYear, dMonth - 1, dDay);
-  const refDate = new Date(rYear, rMonth - 1, rDay);
+  // Parse dueDate YYYY-MM-DD (handles ISO timestamps cleanly)
+  const cleanDue = (loan.dueDate || '').slice(0, 10);
+  const [dYear, dMonth, dDay] = cleanDue.split('-').map(Number);
+  const now = new Date();
+  const refDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const dueDate =
+    !isNaN(dYear) && !isNaN(dMonth) && !isNaN(dDay)
+      ? new Date(dYear, dMonth - 1, dDay)
+      : refDate;
 
   const diffTime = dueDate.getTime() - refDate.getTime();
-  const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
+  const diffDays = Number.isFinite(diffTime) ? Math.round(diffTime / (1000 * 60 * 60 * 24)) : 0;
 
   if (diffDays < 0 || loan.status === 'OVERDUE') {
     const overdueDays = Math.abs(diffDays);
@@ -231,6 +251,7 @@ const PAGE_SIZE = 4;
 
 export const UserLoansPage: React.FC = () => {
   const location = useLocation();
+  const queryClient = useQueryClient();
 
   const returnState = (location.state as {
     returnState?: {
@@ -245,6 +266,11 @@ export const UserLoansPage: React.FC = () => {
 
   // Modals state
   const [selectedLoanForRenewal, setSelectedLoanForRenewal] = useState<Loan | null>(null);
+  const [renewalDate, setRenewalDate] = useState<string>('');
+  const [renewalNotes, setRenewalNotes] = useState<string>('');
+  const [isSubmittingRenewal, setIsSubmittingRenewal] = useState<boolean>(false);
+  const [renewalError, setRenewalError] = useState<string | null>(null);
+  const [renewalSuccessMsg, setRenewalSuccessMsg] = useState<string | null>(null);
   const [isRenewAllModalOpen, setIsRenewAllModalOpen] = useState<boolean>(false);
   const [contactLoan, setContactLoan] = useState<Loan | null>(null);
 
@@ -378,10 +404,17 @@ export const UserLoansPage: React.FC = () => {
         </Link>
       </header>
 
-      {/* 2. Metric Counters Grid (4 Cards in a row) */}
+      {/* 2. Metric Counters Grid (4 Cards in a row — clickable filters) */}
       <section className="user-loans-metrics-grid" aria-label="Resumen de préstamos por estado">
         {/* Card 1: Préstamos activos */}
-        <div className="user-loans-metric-card">
+        <button
+          type="button"
+          className={`user-loans-metric-card user-loans-metric-card--clickable ${
+            selectedTab === 'active' ? 'user-loans-metric-card--active' : ''
+          }`}
+          onClick={() => handleTabChange('active')}
+          aria-pressed={selectedTab === 'active'}
+        >
           <div className="user-loans-metric-icon-box user-loans-metric-icon--active" aria-hidden="true">
             <ClipboardCheck size={22} strokeWidth={2.3} />
           </div>
@@ -389,10 +422,17 @@ export const UserLoansPage: React.FC = () => {
             <div className="user-loans-metric-number">{metrics.active}</div>
             <div className="user-loans-metric-label">Préstamos activos</div>
           </div>
-        </div>
+        </button>
 
         {/* Card 2: Próximos a vencer */}
-        <div className="user-loans-metric-card">
+        <button
+          type="button"
+          className={`user-loans-metric-card user-loans-metric-card--clickable ${
+            selectedTab === 'due-soon' ? 'user-loans-metric-card--active' : ''
+          }`}
+          onClick={() => handleTabChange(selectedTab === 'due-soon' ? 'active' : 'due-soon')}
+          aria-pressed={selectedTab === 'due-soon'}
+        >
           <div className="user-loans-metric-icon-box user-loans-metric-icon--due-soon" aria-hidden="true">
             <Clock size={22} strokeWidth={2.3} />
           </div>
@@ -400,10 +440,17 @@ export const UserLoansPage: React.FC = () => {
             <div className="user-loans-metric-number">{metrics.dueSoon}</div>
             <div className="user-loans-metric-label">Próximos a vencer</div>
           </div>
-        </div>
+        </button>
 
         {/* Card 3: Vencidos */}
-        <div className="user-loans-metric-card">
+        <button
+          type="button"
+          className={`user-loans-metric-card user-loans-metric-card--clickable ${
+            selectedTab === 'overdue' ? 'user-loans-metric-card--active' : ''
+          }`}
+          onClick={() => handleTabChange(selectedTab === 'overdue' ? 'active' : 'overdue')}
+          aria-pressed={selectedTab === 'overdue'}
+        >
           <div className="user-loans-metric-icon-box user-loans-metric-icon--overdue" aria-hidden="true">
             <AlertTriangle size={22} strokeWidth={2.3} />
           </div>
@@ -411,10 +458,17 @@ export const UserLoansPage: React.FC = () => {
             <div className="user-loans-metric-number">{metrics.overdue}</div>
             <div className="user-loans-metric-label">Vencidos</div>
           </div>
-        </div>
+        </button>
 
         {/* Card 4: Devueltos este año */}
-        <div className="user-loans-metric-card">
+        <button
+          type="button"
+          className={`user-loans-metric-card user-loans-metric-card--clickable ${
+            selectedTab === 'history' ? 'user-loans-metric-card--active' : ''
+          }`}
+          onClick={() => handleTabChange(selectedTab === 'history' ? 'active' : 'history')}
+          aria-pressed={selectedTab === 'history'}
+        >
           <div className="user-loans-metric-icon-box user-loans-metric-icon--returned" aria-hidden="true">
             <CheckCircle2 size={22} strokeWidth={2.3} />
           </div>
@@ -422,8 +476,37 @@ export const UserLoansPage: React.FC = () => {
             <div className="user-loans-metric-number">{metrics.returnedThisYear}</div>
             <div className="user-loans-metric-label">Devueltos este año</div>
           </div>
-        </div>
+        </button>
       </section>
+
+      {renewalSuccessMsg && (
+        <div
+          role="status"
+          style={{
+            padding: '12px 16px',
+            borderRadius: '12px',
+            backgroundColor: '#F0FDF4',
+            border: '1px solid #86EFAC',
+            color: '#166534',
+            fontSize: '0.875rem',
+            fontWeight: 500,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+          }}
+        >
+          <span>{renewalSuccessMsg}</span>
+          <button
+            type="button"
+            onClick={() => setRenewalSuccessMsg(null)}
+            style={{ background: 'none', border: 'none', color: '#166534', cursor: 'pointer' }}
+            aria-label="Cerrar aviso"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
 
       {/* 3. Main Container Card */}
       <main className="user-loans-main-card">
@@ -640,7 +723,12 @@ export const UserLoansPage: React.FC = () => {
                           <button
                             type="button"
                             className="user-loans-btn-renew"
-                            onClick={() => setSelectedLoanForRenewal(loan)}
+                            onClick={() => {
+                              setSelectedLoanForRenewal(loan);
+                              setRenewalDate(getSuggestedRenewalDate(loan.dueDate));
+                              setRenewalNotes('');
+                              setRenewalError(null);
+                            }}
                             aria-label={`Renovar préstamo ${loan.id}`}
                           >
                             <RotateCw size={13} aria-hidden="true" />
@@ -760,7 +848,7 @@ export const UserLoansPage: React.FC = () => {
       {selectedLoanForRenewal && (
         <div
           className="user-loans-modal-overlay"
-          onClick={() => setSelectedLoanForRenewal(null)}
+          onClick={() => !isSubmittingRenewal && setSelectedLoanForRenewal(null)}
           role="dialog"
           aria-modal="true"
           aria-labelledby="loan-renew-dialog-title"
@@ -768,51 +856,169 @@ export const UserLoansPage: React.FC = () => {
           <div className="user-loans-modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="user-loans-modal-header">
               <h3 id="loan-renew-dialog-title" className="user-loans-modal-title">
-                Renovación de Préstamo #{selectedLoanForRenewal.id}
+                Solicitud de Renovación
               </h3>
               <button
                 type="button"
                 className="user-loans-modal-close-btn"
-                onClick={() => setSelectedLoanForRenewal(null)}
+                onClick={() => !isSubmittingRenewal && setSelectedLoanForRenewal(null)}
                 aria-label="Cerrar modal"
               >
                 <X size={18} />
               </button>
             </div>
 
-            <div className="user-loans-modal-body">
-              <p style={{ margin: 0 }}>
-                Estás solicitando la extensión del plazo para{' '}
-                <strong>{selectedLoanForRenewal.bookTitle}</strong>.
-              </p>
-              <div className="user-loans-modal-meta-grid">
-                <div className="user-loans-modal-meta-item">
-                  <span className="user-loans-modal-meta-label">Fecha Límite Actual</span>
-                  <span className="user-loans-modal-meta-val">
-                    {formatDisplayDate(selectedLoanForRenewal.dueDate)}
-                  </span>
-                </div>
-                <div className="user-loans-modal-meta-item">
-                  <span className="user-loans-modal-meta-label">Renovaciones Disponibles</span>
-                  <span className="user-loans-modal-meta-val">
-                    {Math.max(0, 2 - selectedLoanForRenewal.renewalsCount)} disponibles
-                  </span>
-                </div>
-              </div>
-              <p style={{ fontSize: '0.8125rem', color: '#64748B', margin: 0 }}>
-                El trámite de renovación directa en línea se encuentra en validación por el departamento de biblioteca. Por favor confirma la solicitud en el mostrador central con tu credencial universitaria.
-              </p>
-            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (isSubmittingRenewal) return;
+                setRenewalError(null);
 
-            <div className="user-loans-modal-actions">
-              <button
-                type="button"
-                className="user-loans-modal-btn-primary"
-                onClick={() => setSelectedLoanForRenewal(null)}
-              >
-                Entendido
-              </button>
-            </div>
+                const matchedBook =
+                  allBooks.find((b) => b.id === selectedLoanForRenewal.bookId) ||
+                  allBooks.find(
+                    (b) =>
+                      b.title.trim().toLowerCase() ===
+                      (selectedLoanForRenewal.bookTitle || '').trim().toLowerCase()
+                  );
+                const targetBookId = matchedBook?.id || selectedLoanForRenewal.bookId;
+
+                if (!targetBookId) {
+                  setRenewalError('No se pudo identificar el libro para enviar la solicitud.');
+                  return;
+                }
+
+                setIsSubmittingRenewal(true);
+                try {
+                  const token = localStorage.getItem('acervo_token');
+                  const res = await fetch('/api/v1/data/solicitudes', {
+                    method: 'POST',
+                    headers: {
+                      'Content-Type': 'application/json',
+                      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                    },
+                    body: JSON.stringify({
+                      libro_id: targetBookId,
+                      fecha_sugerida: renewalDate || getSuggestedRenewalDate(selectedLoanForRenewal.dueDate),
+                      lugar_recogida: 'Renovación en línea',
+                      notas: `Solicitud de renovación del préstamo #${selectedLoanForRenewal.id}.${
+                        renewalNotes.trim() ? ` Motivo: ${renewalNotes.trim()}` : ''
+                      }`,
+                    }),
+                  });
+                  if (!res.ok) {
+                    const errData = await res.json().catch(() => ({}));
+                    setRenewalError(errData.detail || 'No se pudo enviar la solicitud de renovación.');
+                    return;
+                  }
+                  await queryClient.invalidateQueries({ queryKey: [USER_SOLICITUDES_KEY] });
+                  setSelectedLoanForRenewal(null);
+                  setRenewalSuccessMsg(
+                    `Solicitud de renovación enviada para "${selectedLoanForRenewal.bookTitle}". Puedes darle seguimiento en Mis solicitudes.`
+                  );
+                } catch {
+                  setRenewalError('Error de conexión al enviar la solicitud de renovación.');
+                } finally {
+                  setIsSubmittingRenewal(false);
+                }
+              }}
+            >
+              <div className="user-loans-modal-body">
+                <p style={{ margin: 0 }}>
+                  Completa los datos para enviar tu solicitud de renovación de{' '}
+                  <strong>{selectedLoanForRenewal.bookTitle}</strong>.
+                </p>
+
+                <div className="user-loans-modal-meta-grid">
+                  <div className="user-loans-modal-meta-item">
+                    <span className="user-loans-modal-meta-label">Fecha Límite Actual</span>
+                    <span className="user-loans-modal-meta-val">
+                      {formatDisplayDate(selectedLoanForRenewal.dueDate)}
+                    </span>
+                  </div>
+                  <div className="user-loans-modal-meta-item">
+                    <span className="user-loans-modal-meta-label">Renovaciones Disponibles</span>
+                    <span className="user-loans-modal-meta-val">
+                      {Math.max(0, 2 - selectedLoanForRenewal.renewalsCount)} disponibles
+                    </span>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  <label
+                    htmlFor="renewal-suggested-date"
+                    style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#1E293B' }}
+                  >
+                    Nueva fecha límite solicitada
+                  </label>
+                  <input
+                    id="renewal-suggested-date"
+                    type="date"
+                    value={renewalDate}
+                    onChange={(e) => setRenewalDate(e.target.value)}
+                    required
+                    style={{
+                      width: '100%',
+                      padding: '8px 12px',
+                      borderRadius: '8px',
+                      border: '1px solid #CBD5E1',
+                      fontSize: '0.875rem',
+                      boxSizing: 'border-box',
+                    }}
+                  />
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  <label
+                    htmlFor="renewal-notes"
+                    style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#1E293B' }}
+                  >
+                    Motivo o comentarios (opcional)
+                  </label>
+                  <textarea
+                    id="renewal-notes"
+                    rows={3}
+                    value={renewalNotes}
+                    onChange={(e) => setRenewalNotes(e.target.value)}
+                    placeholder="Ej. Requiero unos días adicionales para concluir mi proyecto..."
+                    style={{
+                      width: '100%',
+                      padding: '8px 12px',
+                      borderRadius: '8px',
+                      border: '1px solid #CBD5E1',
+                      fontSize: '0.875rem',
+                      fontFamily: 'inherit',
+                      resize: 'vertical',
+                      boxSizing: 'border-box',
+                    }}
+                  />
+                </div>
+
+                {renewalError && (
+                  <p role="alert" style={{ margin: 0, fontSize: '0.8125rem', color: '#DC2626' }}>
+                    {renewalError}
+                  </p>
+                )}
+              </div>
+
+              <div className="user-loans-modal-actions" style={{ gap: '10px' }}>
+                <button
+                  type="button"
+                  className="user-loans-btn-detail"
+                  onClick={() => setSelectedLoanForRenewal(null)}
+                  disabled={isSubmittingRenewal}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="user-loans-modal-btn-primary"
+                  disabled={isSubmittingRenewal}
+                >
+                  {isSubmittingRenewal ? 'Enviando...' : 'Enviar solicitud'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
@@ -889,25 +1095,17 @@ export const UserLoansPage: React.FC = () => {
 
             <div className="user-loans-modal-body">
               <p style={{ margin: 0 }}>
-                El préstamo del libro <strong>{contactLoan.bookTitle}</strong> (Folio <strong>{contactLoan.id}</strong>) presenta días de retraso. Para regularizar tu estatus y evitar restricciones en nuevas solicitudes, favor de contactar al departamento de biblioteca:
+                El préstamo del libro <strong>{contactLoan.bookTitle}</strong> (Folio <strong>{contactLoan.id}</strong>) presenta días de retraso. Para regularizar tu estatus y evitar restricciones en nuevas solicitudes, acude a la Biblioteca CIU:
               </p>
 
               <div className="user-loans-modal-meta-grid" style={{ gridTemplateColumns: '1fr' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: '0.875rem' }}>
                   <MapPin size={16} color="#2563EB" />
-                  <span>Ventanilla central de biblioteca, Edificio A (Planta baja)</span>
+                  <span>Biblioteca CIU</span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: '0.875rem' }}>
                   <Clock size={16} color="#2563EB" />
-                  <span>Lunes a viernes de 8:00 a 19:00 hrs</span>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: '0.875rem' }}>
-                  <Mail size={16} color="#2563EB" />
-                  <span>biblioteca@acervo.edu.mx</span>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: '0.875rem' }}>
-                  <Phone size={16} color="#2563EB" />
-                  <span>(618) 123-4567 ext. 204</span>
+                  <span>Lunes a viernes de 9:00 AM a 4:00 PM</span>
                 </div>
               </div>
             </div>

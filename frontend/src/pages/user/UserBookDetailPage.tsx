@@ -23,6 +23,8 @@ import { Card, CardBody } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { useAllBooks } from '../../features/catalog/books.query';
+import { useAuth } from '../../features/auth/AuthContext';
+import { isBookFavorite, toggleFavoriteBook } from '../../features/favorites/favorites.storage';
 import './UserBookDetailPage.css';
 
 interface CoverVisualMetadata {
@@ -175,8 +177,30 @@ export const UserBookDetailPage: React.FC = () => {
   // isLoading solo en primera visita (caché fría); en regreso es false inmediatamente
   const loading = loadingAll && !book;
 
-  // Favorite toggle state
+  const { user } = useAuth();
+
+  // Favorite toggle state (persisted in localStorage per user)
   const [isFavorite, setIsFavorite] = useState(false);
+
+  useEffect(() => {
+    if (book?.id) {
+      setIsFavorite(isBookFavorite(user?.id, book.id));
+    } else {
+      setIsFavorite(false);
+    }
+  }, [user?.id, book?.id]);
+
+  const handleToggleFavorite = () => {
+    if (!book) return;
+    const next = toggleFavoriteBook(user?.id, {
+      id: book.id,
+      title: book.title,
+      author: book.author,
+      category: getCategoryName(book.category) || 'General',
+      coverUrl: book.coverUrl,
+    });
+    setIsFavorite(next);
+  };
 
   // In-development notification for "Solicitar préstamo"
   const [showLoanNotice, setShowLoanNotice] = useState(false);
@@ -376,7 +400,7 @@ export const UserBookDetailPage: React.FC = () => {
           <button
             type="button"
             className="book-detail-cover-bookmark-btn"
-            onClick={() => setIsFavorite(!isFavorite)}
+            onClick={handleToggleFavorite}
             aria-label={isFavorite ? 'Quitar de favoritos' : 'Guardar en favoritos'}
             title={isFavorite ? 'Guardado en favoritos' : 'Guardar en favoritos'}
           >
@@ -487,7 +511,7 @@ export const UserBookDetailPage: React.FC = () => {
               'book-detail-favorite-btn',
               isFavorite && 'book-detail-favorite-btn--active'
             )}
-            onClick={() => setIsFavorite(!isFavorite)}
+            onClick={handleToggleFavorite}
             aria-label={isFavorite ? 'Quitar de favoritos' : 'Guardar en favoritos'}
           >
             <Bookmark

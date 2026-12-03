@@ -94,7 +94,20 @@
   align-items: center;
   gap: 16px;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+  text-align: left;
+  font-family: inherit;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.user-requests-metric-card--clickable {
+  cursor: pointer;
+}
+
+.user-requests-metric-card--active {
+  border-color: #2563EB;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.18);
 }
 
 .user-requests-metric-card:hover {
@@ -164,6 +177,9 @@
   display: flex;
   flex-direction: column;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   overflow: hidden;
 }
 
@@ -981,13 +997,14 @@
   }
 
   .user-requests-metrics-grid {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
   }
 
   .user-requests-metric-card {
     padding: 14px 14px;
     gap: 10px;
+    min-width: 0;
   }
 
   .user-requests-metric-icon-box {
@@ -1009,6 +1026,17 @@
     align-items: stretch;
     padding: 14px 16px;
     gap: 12px;
+  }
+
+  .user-requests-tabs {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    gap: 6px;
+  }
+
+  .user-requests-tab-btn {
+    padding: 6px 10px;
+    font-size: 0.8125rem;
   }
 
   .user-requests-sort-wrapper {

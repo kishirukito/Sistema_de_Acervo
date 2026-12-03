@@ -547,6 +547,151 @@
 }
 
 /* --------------------------------------------------------------------------
+   7b. Guardados en favoritos
+   -------------------------------------------------------------------------- */
+.user-profile-favorites-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.user-profile-favorites-subtitle {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: #64748B;
+}
+
+.user-profile-favorites-count {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #2563EB;
+  background-color: #EFF6FF;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  white-space: nowrap;
+}
+
+.user-profile-favorites-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  padding: 24px 16px;
+  background-color: #F8FAFC;
+  border: 1px dashed #CBD5E1;
+  border-radius: 12px;
+}
+
+.user-profile-favorites-empty-text {
+  margin: 0;
+  font-size: 0.875rem;
+  color: #64748B;
+}
+
+.user-profile-favorites-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.user-profile-favorite-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid #E2E8F0;
+  border-radius: 12px;
+  background-color: #FFFFFF;
+  min-width: 0;
+}
+
+.user-profile-favorite-thumb {
+  width: 44px;
+  height: 54px;
+  border-radius: 8px;
+  background-color: #EFF6FF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.user-profile-favorite-thumb-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.user-profile-favorite-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.user-profile-favorite-title {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #1E293B;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.user-profile-favorite-meta {
+  margin: 2px 0 0 0;
+  font-size: 0.78rem;
+  color: #64748B;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.user-profile-favorite-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.user-profile-btn-sm {
+  padding: 6px 12px;
+  font-size: 0.8rem;
+}
+
+.user-profile-favorite-remove-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid #FECACA;
+  background-color: #FEF2F2;
+  color: #DC2626;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.user-profile-favorite-remove-btn:hover {
+  background-color: #FEE2E2;
+}
+
+@media (max-width: 640px) {
+  .user-profile-favorite-item {
+    flex-wrap: wrap;
+  }
+
+  .user-profile-favorite-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
+/* --------------------------------------------------------------------------
    8. Floating Toast Notification
    -------------------------------------------------------------------------- */
 .user-profile-toast {

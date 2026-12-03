@@ -134,7 +134,7 @@ export const UserRequestDetailPage: React.FC = () => {
                   2. Horario de atención del acervo
                 </div>
                 <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)', marginTop: 2 }}>
-                  Lunes a Viernes de 8:00 AM a 7:00 PM. Ventanilla central de biblioteca.
+                  Lunes a viernes de 9:00 AM a 4:00 PM en Biblioteca CIU.
                 </div>
               </div>
 

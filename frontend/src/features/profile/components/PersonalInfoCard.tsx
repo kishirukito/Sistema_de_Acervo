@@ -4,7 +4,7 @@ import type { UserProfileData, ProfileFormErrors } from '../profile.types';
 
 interface PersonalInfoCardProps {
   profile: UserProfileData;
-  onSave: (updatedData: Partial<UserProfileData>) => void;
+  onSave: (updatedData: Partial<UserProfileData>) => Promise<void> | void;
 }
 
 export const PersonalInfoCard: React.FC<PersonalInfoCardProps> = ({
@@ -15,6 +15,7 @@ export const PersonalInfoCard: React.FC<PersonalInfoCardProps> = ({
   const [email, setEmail] = useState(profile.email);
   const [phone, setPhone] = useState(profile.phone);
   const [errors, setErrors] = useState<ProfileFormErrors>({});
+  const [isSaving, setIsSaving] = useState(false);
 
   // Sincronizar inputs si el profile cambia externamente (ej. carga desde API / useAuth)
   React.useEffect(() => {
@@ -45,15 +46,20 @@ export const PersonalInfoCard: React.FC<PersonalInfoCardProps> = ({
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!validate()) return;
+    if (isSaving || !validate()) return;
 
-    onSave({
-      fullName: fullName.trim(),
-      email: email.trim(),
-      phone: phone.trim(),
-    });
+    setIsSaving(true);
+    try {
+      await onSave({
+        fullName: fullName.trim(),
+        email: email.trim(),
+        phone: phone.trim(),
+      });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -157,9 +163,9 @@ export const PersonalInfoCard: React.FC<PersonalInfoCardProps> = ({
 
         {/* Action Button */}
         <div className="profile-actions-row">
-          <button type="submit" className="profile-btn-primary">
+          <button type="submit" className="profile-btn-primary" disabled={isSaving}>
             <Check size={16} />
-            <span>Guardar cambios</span>
+            <span>{isSaving ? 'Guardando...' : 'Guardar cambios'}</span>
           </button>
         </div>
       </form>

@@ -111,7 +111,7 @@ async def get_usuario_by_id(
         )
 
     try:
-        url = f"{supabase_service.base_url}/usuarios?id=eq.{clean_id}&select=id,rol,email,nombre_completo,matricula_o_nomina,dependencia_o_area,carrera_id,estado,created_at,telefono,carreras(id,nivel,nombre)"
+        url = f"{supabase_service.base_url}/usuarios?id=eq.{clean_id}&select=id,rol,email,nombre_completo,matricula_o_nomina,dependencia_o_area,carrera_id,estado,created_at,telefono,avatar_url,carreras(id,nivel,nombre)"
         async with httpx.AsyncClient(timeout=10.0) as client:
             resp = await client.get(url, headers=supabase_service.headers)
             if resp.status_code == 400:
@@ -895,6 +895,12 @@ async def patch_usuario(
     except HTTPException:
         raise
     except Exception as exc:
+        err_msg = str(exc)
+        if "23505" in err_msg or "duplicate key" in err_msg.lower():
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="El correo electrónico o matrícula ya está registrado en otro usuario."
+            )
         logger.exception("Error interno al actualizar usuario %s: %s", clean_id, exc)
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Error interno al actualizar el usuario: {exc}")
 

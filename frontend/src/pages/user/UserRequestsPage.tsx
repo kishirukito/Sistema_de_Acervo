@@ -10,7 +10,6 @@ import {
   Code,
   BookOpen,
   Infinity as InfinityIcon,
-  Bookmark,
 } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../../features/auth/AuthContext';
@@ -114,7 +113,7 @@ const getBookCoverVisual = (book?: Book | null): CoverVisualMetadata => {
   }
 };
 
-type FilterTabKey = 'all' | 'pending' | 'ready' | 'approved' | 'rejected' | 'cancelled';
+type FilterTabKey = 'all' | 'pending' | 'ready' | 'approved' | 'rejected' | 'cancelled' | 'finished';
 
 const FILTER_TABS: { key: FilterTabKey; label: string }[] = [
   { key: 'all', label: 'Todas' },
@@ -190,6 +189,10 @@ export const UserRequestsPage: React.FC = () => {
       list = list.filter((r) => r.status === 'REJECTED');
     } else if (selectedTab === 'cancelled') {
       list = list.filter((r) => r.status === 'CANCELLED' || r.status === 'EXPIRED');
+    } else if (selectedTab === 'finished') {
+      list = list.filter(
+        (r) => r.status === 'REJECTED' || r.status === 'CANCELLED' || r.status === 'EXPIRED'
+      );
     }
 
     // Sort by request date
@@ -327,10 +330,17 @@ export const UserRequestsPage: React.FC = () => {
         </Link>
       </header>
 
-      {/* 2. Metric Counters Grid (4 Cards in a row) */}
+      {/* 2. Metric Counters Grid (4 Cards in a row — clickable filters) */}
       <section className="user-requests-metrics-grid" aria-label="Resumen de solicitudes por estado">
         {/* Card 1: Pendientes */}
-        <div className="user-requests-metric-card">
+        <button
+          type="button"
+          className={`user-requests-metric-card user-requests-metric-card--clickable ${
+            selectedTab === 'pending' ? 'user-requests-metric-card--active' : ''
+          }`}
+          onClick={() => handleTabChange(selectedTab === 'pending' ? 'all' : 'pending')}
+          aria-pressed={selectedTab === 'pending'}
+        >
           <div className="user-requests-metric-icon-box user-requests-metric-icon--pending" aria-hidden="true">
             <Clock size={22} strokeWidth={2.4} />
           </div>
@@ -338,10 +348,17 @@ export const UserRequestsPage: React.FC = () => {
             <div className="user-requests-metric-number">{metrics.pending}</div>
             <div className="user-requests-metric-label">Pendientes</div>
           </div>
-        </div>
+        </button>
 
         {/* Card 2: Listas para recoger */}
-        <div className="user-requests-metric-card">
+        <button
+          type="button"
+          className={`user-requests-metric-card user-requests-metric-card--clickable ${
+            selectedTab === 'ready' ? 'user-requests-metric-card--active' : ''
+          }`}
+          onClick={() => handleTabChange(selectedTab === 'ready' ? 'all' : 'ready')}
+          aria-pressed={selectedTab === 'ready'}
+        >
           <div className="user-requests-metric-icon-box user-requests-metric-icon--ready" aria-hidden="true">
             <CheckCircle2 size={22} strokeWidth={2.4} />
           </div>
@@ -349,10 +366,17 @@ export const UserRequestsPage: React.FC = () => {
             <div className="user-requests-metric-number">{metrics.ready}</div>
             <div className="user-requests-metric-label">Listas para recoger</div>
           </div>
-        </div>
+        </button>
 
         {/* Card 3: Aprobadas */}
-        <div className="user-requests-metric-card">
+        <button
+          type="button"
+          className={`user-requests-metric-card user-requests-metric-card--clickable ${
+            selectedTab === 'approved' ? 'user-requests-metric-card--active' : ''
+          }`}
+          onClick={() => handleTabChange(selectedTab === 'approved' ? 'all' : 'approved')}
+          aria-pressed={selectedTab === 'approved'}
+        >
           <div className="user-requests-metric-icon-box user-requests-metric-icon--approved" aria-hidden="true">
             <FileText size={22} strokeWidth={2.4} />
           </div>
@@ -360,10 +384,17 @@ export const UserRequestsPage: React.FC = () => {
             <div className="user-requests-metric-number">{metrics.approved}</div>
             <div className="user-requests-metric-label">Aprobadas</div>
           </div>
-        </div>
+        </button>
 
         {/* Card 4: Finalizadas */}
-        <div className="user-requests-metric-card">
+        <button
+          type="button"
+          className={`user-requests-metric-card user-requests-metric-card--clickable ${
+            selectedTab === 'finished' ? 'user-requests-metric-card--active' : ''
+          }`}
+          onClick={() => handleTabChange(selectedTab === 'finished' ? 'all' : 'finished')}
+          aria-pressed={selectedTab === 'finished'}
+        >
           <div className="user-requests-metric-icon-box user-requests-metric-icon--finished" aria-hidden="true">
             <RotateCcw size={22} strokeWidth={2.4} />
           </div>
@@ -371,7 +402,7 @@ export const UserRequestsPage: React.FC = () => {
             <div className="user-requests-metric-number">{metrics.finished}</div>
             <div className="user-requests-metric-label">Finalizadas</div>
           </div>
-        </div>
+        </button>
       </section>
 
       {/* 3. Main Container Card (Tabs, List, Pagination) */}
@@ -418,7 +449,7 @@ export const UserRequestsPage: React.FC = () => {
         {/* List of Requests */}
         {allUserRequests.length === 0 ? (
           <div className="user-requests-empty-container">
-            <Bookmark size={40} color="#94A3B8" aria-hidden="true" style={{ marginBottom: 12 }} />
+            <FileText size={40} color="#94A3B8" aria-hidden="true" style={{ marginBottom: 12 }} />
             <h2 style={{ fontSize: '1.125rem', fontWeight: 700, color: '#1E293B', margin: '0 0 6px 0' }}>
               Todavía no tienes solicitudes
             </h2>
