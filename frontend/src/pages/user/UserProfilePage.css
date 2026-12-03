@@ -691,6 +691,22 @@
   }
 }
 
+.user-profile-favorites-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #F1F5F9;
+}
+
+.user-profile-favorites-page-info {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: #64748B;
+}
+
 /* --------------------------------------------------------------------------
    8. Floating Toast Notification
    -------------------------------------------------------------------------- */

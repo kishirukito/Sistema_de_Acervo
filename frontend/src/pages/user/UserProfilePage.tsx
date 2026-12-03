@@ -117,17 +117,29 @@ export const UserProfilePage: React.FC = () => {
   const [toast, setToast] = useState<ToastState | null>(null);
 
   // Saved favorite books (persisted per user in localStorage)
+  const FAVORITES_PAGE_SIZE = 3;
   const [favoriteBooks, setFavoriteBooks] = useState<FavoriteBookItem[]>(() =>
     getFavoriteBooks(user?.id)
   );
+  const [favoritesPage, setFavoritesPage] = useState(1);
 
   useEffect(() => {
     setFavoriteBooks(getFavoriteBooks(user?.id));
+    setFavoritesPage(1);
   }, [user?.id]);
+
+  const totalFavoritesPages = Math.max(1, Math.ceil(favoriteBooks.length / FAVORITES_PAGE_SIZE));
+  const currentFavoritesPage = Math.min(favoritesPage, totalFavoritesPages);
+  const paginatedFavorites = favoriteBooks.slice(
+    (currentFavoritesPage - 1) * FAVORITES_PAGE_SIZE,
+    currentFavoritesPage * FAVORITES_PAGE_SIZE
+  );
 
   const handleRemoveFavorite = (bookId: string) => {
     const updated = removeFavoriteBook(user?.id, bookId);
     setFavoriteBooks(updated);
+    const nextTotalPages = Math.max(1, Math.ceil(updated.length / FAVORITES_PAGE_SIZE));
+    setFavoritesPage((prev) => Math.min(prev, nextTotalPages));
     showToast('Libro eliminado de tus favoritos.', 'success');
   };
 
@@ -586,49 +598,75 @@ export const UserProfilePage: React.FC = () => {
             </button>
           </div>
         ) : (
-          <div className="user-profile-favorites-list">
-            {favoriteBooks.map((fav) => (
-              <article key={fav.id} className="user-profile-favorite-item">
-                <div className="user-profile-favorite-thumb" aria-hidden="true">
-                  {fav.coverUrl ? (
-                    <img src={fav.coverUrl} alt="" className="user-profile-favorite-thumb-img" />
-                  ) : (
-                    <BookOpen size={20} color="#2563EB" />
-                  )}
-                </div>
-                <div className="user-profile-favorite-info">
-                  <h3 className="user-profile-favorite-title" title={fav.title}>
-                    {fav.title}
-                  </h3>
-                  <p className="user-profile-favorite-meta">
-                    {fav.author}
-                    {fav.category ? ` · ${fav.category}` : ''}
-                    {fav.publicationYear ? ` (${fav.publicationYear})` : ''}
-                  </p>
-                </div>
-                <div className="user-profile-favorite-actions">
-                  <button
-                    type="button"
-                    className="user-profile-btn-outline user-profile-btn-sm"
-                    onClick={() =>
-                      navigate(`/user/book/${fav.id}`, { state: { from: '/user/profile' } })
-                    }
-                  >
-                    Ver libro
-                  </button>
-                  <button
-                    type="button"
-                    className="user-profile-favorite-remove-btn"
-                    onClick={() => handleRemoveFavorite(fav.id)}
-                    aria-label={`Quitar ${fav.title} de favoritos`}
-                    title="Quitar de favoritos"
-                  >
-                    <Trash2 size={15} />
-                  </button>
-                </div>
-              </article>
-            ))}
-          </div>
+          <>
+            <div className="user-profile-favorites-list">
+              {paginatedFavorites.map((fav) => (
+                <article key={fav.id} className="user-profile-favorite-item">
+                  <div className="user-profile-favorite-thumb" aria-hidden="true">
+                    {fav.coverUrl ? (
+                      <img src={fav.coverUrl} alt="" className="user-profile-favorite-thumb-img" />
+                    ) : (
+                      <BookOpen size={20} color="#2563EB" />
+                    )}
+                  </div>
+                  <div className="user-profile-favorite-info">
+                    <h3 className="user-profile-favorite-title" title={fav.title}>
+                      {fav.title}
+                    </h3>
+                    <p className="user-profile-favorite-meta">
+                      {fav.author}
+                      {fav.category ? ` · ${fav.category}` : ''}
+                      {fav.publicationYear ? ` (${fav.publicationYear})` : ''}
+                    </p>
+                  </div>
+                  <div className="user-profile-favorite-actions">
+                    <button
+                      type="button"
+                      className="user-profile-btn-outline user-profile-btn-sm"
+                      onClick={() =>
+                        navigate(`/user/book/${fav.id}`, { state: { from: '/user/profile' } })
+                      }
+                    >
+                      Ver libro
+                    </button>
+                    <button
+                      type="button"
+                      className="user-profile-favorite-remove-btn"
+                      onClick={() => handleRemoveFavorite(fav.id)}
+                      aria-label={`Quitar ${fav.title} de favoritos`}
+                      title="Quitar de favoritos"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+
+            {totalFavoritesPages > 1 && (
+              <div className="user-profile-favorites-pagination" aria-label="Paginación de favoritos">
+                <button
+                  type="button"
+                  className="user-profile-btn-outline user-profile-btn-sm"
+                  onClick={() => setFavoritesPage((p) => Math.max(1, p - 1))}
+                  disabled={currentFavoritesPage <= 1}
+                >
+                  Anterior
+                </button>
+                <span className="user-profile-favorites-page-info">
+                  Página {currentFavoritesPage} de {totalFavoritesPages}
+                </span>
+                <button
+                  type="button"
+                  className="user-profile-btn-outline user-profile-btn-sm"
+                  onClick={() => setFavoritesPage((p) => Math.min(totalFavoritesPages, p + 1))}
+                  disabled={currentFavoritesPage >= totalFavoritesPages}
+                >
+                  Siguiente
+                </button>
+              </div>
+            )}
+          </>
         )}
       </section>
 
