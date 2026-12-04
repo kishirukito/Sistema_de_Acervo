@@ -11,7 +11,15 @@ from app.core.config import settings
 # Clave secreta para firma de tokens JWT
 JWT_SECRET = getattr(settings, "JWT_SECRET", None) or settings.SUPABASE_SERVICE_ROLE_KEY or "acervo_jwt_secure_secret_2026_ciu"
 JWT_ALGORITHM = "HS256"
-JWT_EXPIRE_HOURS = 168  # 7 días para evitar expiraciones prematuras de sesión
+JWT_EXPIRE_HOURS = 168  # 7 días para usuarios estándar y personal
+JWT_ADMIN_EXPIRE_DAYS = 90  # 3 meses exclusivamente para rol admin
+
+
+def get_token_ttl_for_role(rol: str) -> timedelta:
+    """Devuelve la duración del JWT según el rol: 90 días (3 meses) para admin y 7 días para el resto."""
+    if str(rol or "").strip().lower() == "admin":
+        return timedelta(days=JWT_ADMIN_EXPIRE_DAYS)
+    return timedelta(hours=JWT_EXPIRE_HOURS)
 
 def _b64url_encode(data: bytes) -> str:
     """Codifica bytes en base64url sin relleno '=' según RFC 7519."""

@@ -73,11 +73,37 @@ export const saveMockSession = (user: User, rememberMe = false, token?: string):
   }
 };
 
+export const isTokenExpired = (token: string | null | undefined): boolean => {
+  if (!token) return false;
+  const parts = token.trim().split('.');
+  if (parts.length !== 3) return false;
+  try {
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=');
+    const payload = JSON.parse(atob(padded));
+    if (typeof payload?.exp !== 'number') return false;
+    return Math.floor(Date.now() / 1000) >= payload.exp;
+  } catch {
+    return false;
+  }
+};
+
 export const getMockSession = (): User | null => {
   try {
     const saved = localStorage.getItem(SESSION_STORAGE_KEY);
-    if (!saved) return null;
+    if (!saved) {
+      const token = localStorage.getItem('acervo_token');
+      if (isTokenExpired(token)) {
+        clearMockSession();
+      }
+      return null;
+    }
     const parsed = JSON.parse(saved);
+    const token = parsed.token || localStorage.getItem('acervo_token');
+    if (isTokenExpired(token)) {
+      clearMockSession();
+      return null;
+    }
     return parsed.user || null;
   } catch {
     return null;

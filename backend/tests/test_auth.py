@@ -1,6 +1,13 @@
 import json
 import pytest
-from app.core.security import create_access_token, decode_access_token, _b64url_encode
+from app.core.security import (
+    create_access_token,
+    decode_access_token,
+    _b64url_encode,
+    get_token_ttl_for_role,
+    JWT_ADMIN_EXPIRE_DAYS,
+    JWT_EXPIRE_HOURS,
+)
 from app.core.config import settings
 from fastapi import HTTPException
 
@@ -66,5 +73,29 @@ def test_jwt_hs256_accepted_in_production(monkeypatch):
     decoded = decode_access_token(token)
     assert decoded["id"] == "prod-user-1"
     assert decoded["rol"] == "admin"
+
+
+def test_admin_jwt_expires_in_90_days_only_for_admin():
+    admin_ttl = get_token_ttl_for_role("admin")
+    personal_ttl = get_token_ttl_for_role("personal")
+    reader_ttl = get_token_ttl_for_role("alumno")
+
+    assert admin_ttl.days == JWT_ADMIN_EXPIRE_DAYS == 90
+    assert personal_ttl.total_seconds() == JWT_EXPIRE_HOURS * 3600
+    assert reader_ttl.total_seconds() == JWT_EXPIRE_HOURS * 3600
+
+    admin_token = create_access_token(
+        {"id": "admin-1", "rol": "admin", "kind": "ADMINISTRATIVE"},
+        expires_delta=admin_ttl,
+    )
+    decoded_admin = decode_access_token(admin_token)
+    assert decoded_admin["exp"] - decoded_admin["iat"] == 90 * 86400
+
+    reader_token = create_access_token(
+        {"id": "reader-1", "rol": "alumno", "kind": "NORMAL"},
+        expires_delta=reader_ttl,
+    )
+    decoded_reader = decode_access_token(reader_token)
+    assert decoded_reader["exp"] - decoded_reader["iat"] == JWT_EXPIRE_HOURS * 3600
 
 

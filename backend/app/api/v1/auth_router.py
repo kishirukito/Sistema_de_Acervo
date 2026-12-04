@@ -11,7 +11,7 @@ try:
 except ImportError:
     bcrypt = None
 from app.core.config import settings
-from app.core.security import create_access_token, get_current_user, require_admin
+from app.core.security import create_access_token, get_current_user, require_admin, get_token_ttl_for_role
 
 router = APIRouter(prefix="/auth", tags=["Autenticación Segura"])
 
@@ -131,14 +131,18 @@ async def login(req: LoginRequest):
 
     redirect_url = "/admin/dashboard" if is_admin else "/user/home"
 
-    token = create_access_token({
-        "sub": user["id"],
-        "id": user["id"],
-        "email": user["email"],
-        "rol": user.get("rol") or ("admin" if is_admin else "alumno"),
-        "kind": "ADMINISTRATIVE" if is_admin else "NORMAL",
-        "name": user["nombre_completo"] or "Usuario"
-    })
+    token_rol = user.get("rol") or ("admin" if is_admin else "alumno")
+    token = create_access_token(
+        {
+            "sub": user["id"],
+            "id": user["id"],
+            "email": user["email"],
+            "rol": token_rol,
+            "kind": "ADMINISTRATIVE" if is_admin else "NORMAL",
+            "name": user["nombre_completo"] or "Usuario"
+        },
+        expires_delta=get_token_ttl_for_role(token_rol),
+    )
 
     return {
         "success": True,

@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { handleExpiredSession } from '../../features/auth/sessionExpiry';
 
 export const apiClient = axios.create({
   baseURL: import.meta.env.VITE_API_URL || '/api',
@@ -19,7 +20,11 @@ apiClient.interceptors.request.use((config) => {
 apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
-    // Centralized API error handling
+    const status = error?.response?.status;
+    const url = String(error?.config?.url || '');
+    if (status === 401 && !url.includes('/auth/login')) {
+      handleExpiredSession();
+    }
     return Promise.reject(error);
   }
 );
